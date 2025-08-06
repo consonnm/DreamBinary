@@ -1,0 +1,15 @@
+{
+    "scene_id": "Level01",
+    "reference_length": 9,
+    "timeout": 100.0,
+    "start_pose": [
+        -4.50,
+        5.50,
+        0.0
+    ],
+    "goal": [
+        6.5,
+        5.5
+    ],
+    "instruction": "move forward and stop at the tree"
+}
