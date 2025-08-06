@@ -9,9 +9,9 @@ Competition for MeiTuan
 pre-commit run --all-files
 ```
 
-# env
+# Env
 
-## Install NVIDIA Container Toolkit
+## ~~Install NVIDIA Container Toolkit~~
 ```bash
 curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg \
   && curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
@@ -26,7 +26,7 @@ sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
 ```
 
-## Install ROS Noetic in MAC Via conda
+## ~~Install ROS Noetic in MAC Via conda~~
 
 - install ros_env from [ros_env](https://robostack.github.io/GettingStarted.html#__tabbed_9_1)
 ```bash
@@ -47,7 +47,6 @@ rosbag play xxxxx.bag
 
 ```bash
 docker pull ct2034/vnc-ros-kinetic-full
-docker run -it --rm -p 6080:80 ct2034/vnc-ros-kinetic-full
 ```
 
 ## Docker
@@ -68,23 +67,35 @@ docker exec -it race_user_sdk_container bash
 
 ### 3. commit
 ```bash
-docker tag race_user:fivv1 uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag
+docker tag race_user:xxxx uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag
 
 docker push uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag
 ```
 
 
-## Result
+# Result
 ```bash
 
-wget https://s3plus.meituan.net/udss-sim-data/submit.sh -O scripts/submit.sh
-chmod +x scripts/submit.sh
+# wget https://s3plus.meituan.net/udss-sim-data/submit.sh -O scripts/submit.sh
+# chmod +x scripts/submit.sh
 # macOS系统需要使用 -i '' 参数
-sed -i '' 's/AK="app-key"/AK="1b7d50dd29d64aadb18177d5d62714d8"/g' scripts/submit.sh
-sed -i '' 's/SK="app-secret"/SK="3b29bf27ce3ddeaa6a4111eaf9770259"/g' scripts/submit.sh
+# sed -i '' 's/AK="app-key"/AK="1b7d50dd29d64aadb18177d5d62714d8"/g' scripts/submit.sh
+# sed -i '' 's/SK="app-secret"/SK="3b29bf27ce3ddeaa6a4111eaf9770259"/g' scripts/submit.sh
 
 # 1 代表在线竞赛，2 代表在线调试
 bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag test.json 2
 # taskID 由上面获取
-bash scripts/result.sh  `taskID`
+bash scripts/result.sh `taskID`
+```
+
+# Visualization
+```bash
+# 1. 在docker中运行
+docker run -it --rm -p 6080:80 ct2034/vnc-ros-kinetic-full
+# 2. 复制.bag到docker中
+docker cp xxxx.bag dd652b49c065:/root/Desktop
+# 3. 在本地浏览器中访问 http://localhost:6080/ , 开三个终端分别运行
+roscore
+rviz
+rosbag play xxxx.bag
 ```

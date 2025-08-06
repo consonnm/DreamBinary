@@ -1,6 +1,6 @@
 **tmp**
 **submit_client
-./result
+result/
 **/*.tar
 # Byte-compiled / optimized / DLL files
 __pycache__/
