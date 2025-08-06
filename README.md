@@ -26,11 +26,13 @@ sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
 ```
 
-## Install ROS Noetic in MAC
+## Install ROS Noetic in MAC Via conda
 
 - install ros_env from [ros_env](https://robostack.github.io/GettingStarted.html#__tabbed_9_1)
 ```bash
 # in terminal 1
+export ROS_HOSTNAME=localhost
+export ROS_MASTER_URI=http://localhost:11311
 conda activate ros_env
 roscore
 # in terminal 2
@@ -41,6 +43,12 @@ conda activate ros_env
 rosbag play xxxxx.bag
 ```
 
+## ROS via docker
+
+```bash
+docker pull ct2034/vnc-ros-kinetic-full
+docker run -it --rm -p 6080:80 ct2034/vnc-ros-kinetic-full
+```
 
 ## Docker
 
