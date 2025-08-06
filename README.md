@@ -60,7 +60,10 @@ docker pull uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sd
 
 ### 2. run
 ```bash
-docker run --platform linux/amd64 -d --name race_user_sdk_container -v ./catkin_ws:/catkin_ws uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sdk tail -f /dev/null
+docker run --platform linux/amd64 -d --name race_user_sdk_container \
+-v ./catkin_ws:/catkin_ws \
+-v ./scripts/run.sh:/run.sh \
+uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sdk tail -f /dev/null
 
 docker exec -it race_user_sdk_container bash
 ```
@@ -94,8 +97,8 @@ bash scripts/result.sh `taskID`
 docker run -it --rm -p 6080:80 ct2034/vnc-ros-kinetic-full
 # 2. 复制.bag到docker中
 docker cp xxxx.bag dd652b49c065:/root/Desktop
-# 3. 在本地浏览器中访问 http://localhost:6080/ , 开三个终端分别运行
-roscore
-rviz
-rosbag play xxxx.bag
+# 3. 在本地浏览器中访问 http://localhost:6080/ , 分别运行: 
+roscore # terminal 1
+rviz # application
+rosbag play -l xxxx.bag # terminal 2
 ```
