@@ -26,14 +26,19 @@ sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
 ```
 
-## Install ROS Noetic
-```bash
-sudo sh -c '. /etc/lsb-release && echo "deb http://mirrors.tuna.tsinghua.edu.cn/ros2/ubuntu/ `lsb_release -cs` main" > /etc/apt/sources.list.d/ros-latest.list'
-sudo curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key  -o /usr/share/keyrings/ros-archive-keyring.gpg
-sudo echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] https://mirrors.tuna.tsinghua.edu.cn/ros2/ubuntu noble main" | sudo tee /etc/apt/sources.list.d/ros2.list > /dev/null
+## Install ROS Noetic in MAC
 
-sudo apt-get update
-sudo apt install ros-noetic-desktop-full
+- install ros_env from [ros_env](https://robostack.github.io/GettingStarted.html#__tabbed_9_1)
+```bash
+# in terminal 1
+conda activate ros_env
+roscore
+# in terminal 2
+conda activate ros_env
+rviz
+# in terminal 3
+conda activate ros_env
+rosbag play xxxxx.bag
 ```
 
 

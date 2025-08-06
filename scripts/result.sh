@@ -21,9 +21,11 @@ if [ -n "$DATA_ADDRESS" ]; then
     if which wget >/dev/null 2>&1; then
         wget "$DATA_ADDRESS" -O "$TASK_DIR/$FILENAME"
         echo "Downloaded to: $TASK_DIR/$FILENAME"
+        tar -xvf $TASK_DIR/$FILENAME -C $TASK_DIR
     elif which curl >/dev/null 2>&1; then
         curl -L "$DATA_ADDRESS" -o "$TASK_DIR/$FILENAME"
         echo "Downloaded to: $TASK_DIR/$FILENAME"
+        tar -xvf $TASK_DIR/$FILENAME -C $TASK_DIR
     else
         echo "Don't find wget or curl, can't download file"
         echo "Please download manually: $DATA_ADDRESS"
