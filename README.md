@@ -73,5 +73,5 @@ sed -i '' 's/SK="app-secret"/SK="3b29bf27ce3ddeaa6a4111eaf9770259"/g' scripts/su
 # 1 代表在线竞赛，2 代表在线调试
 bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag test.json 2
 # taskID 由上面获取
-bash scripts/submit.sh query `taskID`
+bash scripts/result.sh  `taskID`
 ```
