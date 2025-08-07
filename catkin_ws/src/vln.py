@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 import io
-import math
 
 import numpy as np
 import rospy
 import sensor_msgs.point_cloud2 as pc2
 import tf
+from control import PositionController
 from geometry_msgs.msg import Twist
 from magv_vln_msgs.msg import PositionCommand
 from nav_msgs.msg import Odometry
@@ -33,72 +33,7 @@ class VLNDemoMock:
 
         rospy.loginfo("VLN Demo Mock node started, waiting for instruction...")
         self.state = State(0, 0, 0, 0, 0, 0, 0, 0)
-
-    # 该示例发送目标消息，向车体坐标系x轴正方向移动1m
-    def example_moving_forward(self):
-        # 构建目标消息
-        goal1 = PositionCommand()
-        goal1.position.x = self.state.x + 1.0 * math.cos(self.state.yaw)  # 目标x坐标
-        goal1.position.y = self.state.y + 1.0 * math.sin(self.state.yaw)  # 目标y坐标
-        goal1.position.z = 0.0
-        goal1.velocity.x = 0.0
-        goal1.velocity.y = 0.0
-        goal1.velocity.z = 0.0
-        goal1.yaw = self.state.yaw + 0.0  # 目标朝向
-        goal1.yaw_dot = 0.0
-
-        rospy.loginfo("Sending goal: x=%.2f, y=%.2f, theta=%.2f", goal1.position.x, goal1.position.y, goal1.yaw)
-
-        self.target_pub_discrete.publish(goal1)  # 发送目标消息
-
-    # 该示例发送目标消息，偏航角向左转90度
-    def example_turn_left(self):
-        # 构建目标消息
-        goal2 = PositionCommand()
-        goal2.position.x = self.state.x  # 目标x坐标
-        goal2.position.y = self.state.y  # 目标y坐标
-        goal2.position.z = 0.0
-        goal2.velocity.x = 0.0
-        goal2.velocity.y = 0.0
-        goal2.velocity.z = 0.0
-        goal2.yaw = self.state.yaw + math.pi / 2  # 目标朝向
-        goal2.yaw_dot = 0.0
-
-        rospy.loginfo("Sending goal: x=%.2f, y=%.2f, theta=%.2f", goal2.position.x, goal2.position.y, goal2.yaw)
-
-        self.target_pub_discrete.publish(goal2)  # 发送目标消息
-
-    # 该示例发送目标消息，设置magv速度为车体坐标系x方向1m/s，由于控制器设定，实际会以该速度行驶2s，2s之后停下
-    # 因此若需要持续行驶，需要周期性发送目标消息（不低于0.5Hz）
-    def example_moving_forward_continuous(self):
-        # 构建目标消息
-        goal3 = Twist()
-        goal3.linear.x = 1.0  # x轴速度
-        goal3.linear.y = 0.0  # y轴速度
-        goal3.linear.z = 0.0
-        goal3.angular.x = 0.0
-        goal3.angular.y = 0.0
-        goal3.angular.z = 0.0  # 偏航角速度
-
-        rospy.loginfo("Sending velocity: x=%.2f, y=%.2f, theta=%.2f", goal3.linear.x, goal3.linear.y, goal3.angular.z)
-
-        self.target_pub_continuous.publish(goal3)  # 发送目标消息
-
-    # 该示例发送目标消息，设置magv速度为偏航角速度为0.5rad/s，由于控制器设定，实际会以该速度行驶2s，2s之后停下，
-    # 因此若需要持续行驶，需要周期性发送目标消息（不低于0.5Hz）
-    def example_turn_left_continuous(self):
-        # 构建目标消息
-        goal4 = Twist()
-        goal4.linear.x = 0.0  # x轴速度
-        goal4.linear.y = 0.0  # y轴速度
-        goal4.linear.z = 0.0
-        goal4.angular.x = 0.0
-        goal4.angular.y = 0.0
-        goal4.angular.z = 0.5  # 偏航角速度
-
-        rospy.loginfo("Sending velocity: x=%.2f, y=%.2f, theta=%.2f", goal4.linear.x, goal4.linear.y, goal4.angular.z)
-
-        self.target_pub_continuous.publish(goal4)  # 发送目标消息
+        self.control = PositionController(self.target_pub_discrete)
 
     def instruction_callback(self, msg):
         """
@@ -111,21 +46,21 @@ class VLNDemoMock:
         # 等待2秒
         rospy.sleep(2.0)
 
-        self.example_moving_forward_continuous()
+        self.control.move(self.state, dx=-1.0)
 
         rospy.sleep(3.0)
 
-        self.example_turn_left_continuous()
+        self.control.turn(self.state, dyaw=90.0)
 
         rospy.sleep(3.0)
 
-        self.example_moving_forward()
+        self.control.turn(self.state, dyaw=-90.0)
 
-        rospy.sleep(5.0)
+        rospy.sleep(2.0)
 
-        self.example_turn_left()
+        self.control.move(self.state, dx=3.0)
 
-        rospy.sleep(5.0)
+        rospy.sleep(2.0)
 
         # 发送状态为0的消息，表示任务结束
         status_msg = Int32()
