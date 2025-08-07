@@ -11,6 +11,7 @@ from magv_vln_msgs.msg import PositionCommand
 from nav_msgs.msg import Odometry
 from PIL import Image
 from sensor_msgs.msg import CompressedImage, PointCloud2
+from state import State
 from std_msgs.msg import Int32, String
 
 
@@ -31,18 +32,19 @@ class VLNDemoMock:
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
 
         rospy.loginfo("VLN Demo Mock node started, waiting for instruction...")
+        self.state = State(0, 0, 0, 0, 0, 0, 0, 0)
 
     # 该示例发送目标消息，向车体坐标系x轴正方向移动1m
     def example_moving_forward(self):
         # 构建目标消息
         goal1 = PositionCommand()
-        goal1.position.x = self.odom_x + 1.0 * math.cos(self.odom_yaw)  # 目标x坐标
-        goal1.position.y = self.odom_y + 1.0 * math.sin(self.odom_yaw)  # 目标y坐标
+        goal1.position.x = self.state.x + 1.0 * math.cos(self.state.yaw)  # 目标x坐标
+        goal1.position.y = self.state.y + 1.0 * math.sin(self.state.yaw)  # 目标y坐标
         goal1.position.z = 0.0
         goal1.velocity.x = 0.0
         goal1.velocity.y = 0.0
         goal1.velocity.z = 0.0
-        goal1.yaw = self.odom_yaw + 0.0  # 目标朝向
+        goal1.yaw = self.state.yaw + 0.0  # 目标朝向
         goal1.yaw_dot = 0.0
 
         rospy.loginfo("Sending goal: x=%.2f, y=%.2f, theta=%.2f", goal1.position.x, goal1.position.y, goal1.yaw)
@@ -53,13 +55,13 @@ class VLNDemoMock:
     def example_turn_left(self):
         # 构建目标消息
         goal2 = PositionCommand()
-        goal2.position.x = self.odom_x  # 目标x坐标
-        goal2.position.y = self.odom_y  # 目标y坐标
+        goal2.position.x = self.state.x  # 目标x坐标
+        goal2.position.y = self.state.y  # 目标y坐标
         goal2.position.z = 0.0
         goal2.velocity.x = 0.0
         goal2.velocity.y = 0.0
         goal2.velocity.z = 0.0
-        goal2.yaw = self.odom_yaw + math.pi / 2  # 目标朝向
+        goal2.yaw = self.state.yaw + math.pi / 2  # 目标朝向
         goal2.yaw_dot = 0.0
 
         rospy.loginfo("Sending goal: x=%.2f, y=%.2f, theta=%.2f", goal2.position.x, goal2.position.y, goal2.yaw)
@@ -136,20 +138,21 @@ class VLNDemoMock:
         Callback function for receiving odometry messages
         """
         # rospy.loginfo("Received odometry: %s", msg)
-        # magv当前的位置信息保存在msg.pose.pose下（注意有两层pose）
-        self.odom_x = msg.pose.pose.position.x
-        self.odom_y = msg.pose.pose.position.y
         # 提取四元数
         orientation_q = msg.pose.pose.orientation
         quaternion = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
         # 转换为欧拉角
         (roll, pitch, yaw) = tf.transformations.euler_from_quaternion(quaternion)
-        self.odom_yaw = yaw  # 提取偏航角
-
+        # magv当前的位置信息保存在msg.pose.pose下（注意有两层pose）
         # magv当前的速度信息保存在msg.twist.twist下（注意有两层twist）
-        self.vel_x = msg.twist.twist.linear.x  # 世界坐标系X轴方向速度
-        self.vel_y = msg.twist.twist.linear.y  # 世界坐标系Y轴方向速度
-        self.vel_yaw = msg.twist.twist.angular.z  # 世界坐标系偏航角速度s
+        self.state.update(
+            x=msg.pose.pose.position.x,
+            y=msg.pose.pose.position.y,
+            yaw=yaw,
+            vel_x=msg.twist.twist.linear.x,
+            vel_y=msg.twist.twist.linear.y,
+            vel_yaw=msg.twist.twist.angular.z,
+        )
 
     # 这里是一个输出全部点云数据的示例，仅作参考
     # 这里使用senser_msgs解析和操作 PointCloud2 数据的工具库，选手也可以自行选用其他库，如ros_numpy
