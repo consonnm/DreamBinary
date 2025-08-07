@@ -94,9 +94,9 @@ bash scripts/result.sh `taskID`
 # Visualization
 ```bash
 # 1. 在docker中运行
-docker run -it --rm -p 6080:80 ct2034/vnc-ros-kinetic-full
+docker run -d -it --rm -p 6080:80 --name vis ct2034/vnc-ros-kinetic-full
 # 2. 复制.bag到docker中
-docker cp xxxx.bag dd652b49c065:/root/Desktop
+docker cp xxxx.bag vis:/root/Desktop
 # 3. 在本地浏览器中访问 http://localhost:6080/ , 分别运行: 
 roscore # terminal 1
 rviz # application
