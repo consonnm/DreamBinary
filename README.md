@@ -61,20 +61,18 @@ docker pull uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sd
 ### 2. run
 ```bash
 docker run --platform linux/amd64 -d --name race_user_sdk_container \
--v ./catkin_ws:/catkin_ws \
--v ./scripts/run.sh:/run.sh \
-uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sdk tail -f /dev/null
+-v ./catkin_ws:/root/catkin_ws \
+-v ./scripts/run.sh:/root/run.sh \
+uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sdk \
+tail -f /dev/null
 
-docker exec -it race_user_sdk_container bash
+docker exec -it race_user_sdk_container bash -c "cd /root/catkin_ws && bash"
 ```
 
 ### 3. commit
 ```bash
-docker tag race_user:xxxx uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag
-
-docker push uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag
+bash scripts/commit.sh race_user_sdk_container xxxx
 ```
-
 
 # Result
 ```bash
@@ -86,7 +84,9 @@ docker push uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aad
 # sed -i '' 's/SK="app-secret"/SK="3b29bf27ce3ddeaa6a4111eaf9770259"/g' scripts/submit.sh
 
 # 1 代表在线竞赛，2 代表在线调试
-bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:tag test.json 2
+bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:xxx test.json 2
+# or set true when commit example:
+bash scripts/commit.sh race_user_sdk_container xxxx true
 # taskID 由上面获取
 bash scripts/result.sh `taskID`
 ```
@@ -102,3 +102,5 @@ roscore # terminal 1
 rviz # application
 rosbag play -l xxxx.bag # terminal 2
 ```
+
+# Tips
