@@ -7,15 +7,15 @@ class State:
     Keep the current state of the vehicle
     """
 
-    x: float  # 目标x坐标
-    y: float
-    z: float
-    vel_x: float  # 世界坐标系X轴方向速度
-    vel_y: float
-    vel_z: float
-    vel_yaw: float  # 世界坐标系偏航角速度s
-    yaw: float  # 目标朝向
-    yaw_dot: float
+    x: float = 0  # 目标x坐标
+    y: float = 0
+    z: float = 0
+    vel_x: float = 0  # 世界坐标系X轴方向速度
+    vel_y: float = 0
+    vel_z: float = 0
+    vel_yaw: float = 0  # 世界坐标系偏航角速度s
+    yaw: float = 0  # 目标朝向
+    yaw_dot: float = 0
 
     def update(self, **kwargs):
         for key, value in kwargs.items():

@@ -23,4 +23,14 @@ rosbag record \
 ##########################
 ## write your code here ##
 ##########################
+
+# save all log to /user_log/log.log
+LOG_FILE=/user_log/log.log
+if [ -f $LOG_FILE ]; then
+    rm $LOG_FILE
+fi
+touch $LOG_FILE
+exec 1> >(tee -a $LOG_FILE)
+exec 2> >(tee -a $LOG_FILE >&2)
+
 python3 /catkin_ws/src/vln.py

@@ -32,7 +32,7 @@ class VLNDemoMock:
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
 
         rospy.loginfo("VLN Demo Mock node started, waiting for instruction...")
-        self.state = State(0, 0, 0, 0, 0, 0, 0, 0)
+        self.state = State()
         self.control = PositionController(self.target_pub_discrete)
 
     def instruction_callback(self, msg):
@@ -124,5 +124,8 @@ if __name__ == "__main__":
     try:
         vln_mock = VLNDemoMock()
         rospy.spin()  # 保持节点运行
-    except rospy.ROSInterruptException:
+    except Exception:
+        import traceback
+
+        traceback.print_exc()
         pass
