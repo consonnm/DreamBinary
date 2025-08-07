@@ -23,4 +23,4 @@ rosbag record \
 ##########################
 ## write your code here ##
 ##########################
-python3 /catkin_ws/src/vln_mock/scripts/vln_demo_mock.py
+python3 /catkin_ws/src/vln.py
