@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
 
 
 @dataclass
@@ -6,6 +9,8 @@ class State:
     """
     Keep the current state of the vehicle
     """
+
+    instruction: str = ""
 
     x: float = 0  # 目标x坐标
     y: float = 0
@@ -16,6 +21,9 @@ class State:
     vel_yaw: float = 0  # 世界坐标系偏航角速度s
     yaw: float = 0  # 目标朝向
     yaw_dot: float = 0
+
+    image: Optional[np.ndarray] = None
+    pointcloud: Optional[list] = None
 
     def update(self, **kwargs):
         for key, value in kwargs.items():

@@ -31,18 +31,10 @@ class VLNDemoMock:
         rospy.Subscriber("/magv/scan/3d", PointCloud2, self.pointcloud_callback)
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
 
-        rospy.loginfo("VLN Demo Mock node started, waiting for instruction...")
         self.state = State()
         self.control = PositionController(self.target_pub_discrete)
 
-    def instruction_callback(self, msg):
-        """
-        Callback function for receiving instruction messages
-        """
-        rospy.loginfo("Received instruction: %s", msg.data)
-        rospy.loginfo("Processing, waiting 2 seconds...")
-        rospy.loginfo("Processing, waiting 2 seconds...")
-
+    def action(self):
         # 等待2秒
         rospy.sleep(2.0)
 
@@ -62,17 +54,27 @@ class VLNDemoMock:
 
         rospy.sleep(2.0)
 
+    def finish(self):
         # 发送状态为0的消息，表示任务结束
         status_msg = Int32()
         status_msg.data = 0
         self.status_pub.publish(status_msg)
-        rospy.loginfo("Status sent: 0")
+
+    def instruction_callback(self, msg):
+        """
+        Callback function for receiving instruction messages
+        """
+        self.state.instruction = msg.data
+        self.action()
+        self.finish()
 
     def odometry_callback(self, msg):
         """
         Callback function for receiving odometry messages
         """
-        # rospy.loginfo("Received odometry: %s", msg)
+        # print("-->> odometry_callback")
+        # print(str(msg))
+
         # 提取四元数
         orientation_q = msg.pose.pose.orientation
         quaternion = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
@@ -97,13 +99,7 @@ class VLNDemoMock:
         """
         # 读取点云中的点，并滤除异常值
         points = pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)
-        # 计算点云数量
-        len(list(points))
-        # rospy.loginfo("Received pointcloud of number: %d", pc_number)
-        # 打印每个点
-        for point in points:
-            x, y, z = point
-            # rospy.loginfo("Point: x=%f, y=%f, z=%f", x, y, z)
+        self.state.pointcloud = list(points)
 
     # 这里是一个输出接收图像的示例，仅作参考
     # 这里使用numpy和Pillow库处理压缩图像
@@ -114,10 +110,8 @@ class VLNDemoMock:
         # 1. 用Pillow解码为PIL.Image对象
         image = Image.open(io.BytesIO(msg.data))
         # 2. 转为numpy数组（格式为HWC，RGB）
-        np.array(image)
-        # rospy.loginfo("Received image of shape: %s", np_image.shape)
-        # 例如：显示图片（调试时用，Pillow自带show方法）
-        # image.show()
+        np_image = np.array(image)
+        self.state.image = np_image
 
 
 if __name__ == "__main__":
