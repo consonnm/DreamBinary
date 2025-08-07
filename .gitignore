@@ -2,6 +2,7 @@
 **submit_client
 result/
 **/*.tar
+logs/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
