@@ -38,7 +38,7 @@ class VLNDemoMock:
         # 等待2秒
         rospy.sleep(2.0)
 
-        self.control.move(self.state, dx=-1.0)
+        self.control.forward(self.state, distance=-1.0)
 
         rospy.sleep(3.0)
 
@@ -50,9 +50,13 @@ class VLNDemoMock:
 
         rospy.sleep(2.0)
 
-        self.control.move(self.state, dx=3.0)
+        self.control.forward(self.state, distance=1.0)
 
         rospy.sleep(2.0)
+
+        self.control.move(self.state, dx=1.0, dy=-1.0, dyaw=30.0)
+
+        rospy.sleep(5.0)
 
     def finish(self):
         # 发送状态为0的消息，表示任务结束
