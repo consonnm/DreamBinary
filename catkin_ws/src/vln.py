@@ -34,28 +34,35 @@ class VLNDemoMock:
         self.state = State()
         self.control = PositionController(self.target_pub_discrete)
 
+    def execute_action(self, command_json) -> bool:
+        return self.control.execute_command(self.state, command_json)
+
     def action(self):
         # 等待2秒
         rospy.sleep(2.0)
 
-        self.control.forward(self.state, distance=-1.0)
+        command1 = {"function": "forward", "args": {"distance": -1.0}}
+        self.execute_action(command1)
 
         rospy.sleep(3.0)
 
-        self.control.turn(self.state, dyaw=90.0)
+        command2 = {"function": "turn", "args": {"dyaw": 90.0}}
+        self.execute_action(command2)
 
         rospy.sleep(3.0)
 
-        self.control.turn(self.state, dyaw=-90.0)
+        command3 = {"function": "turn", "args": {"dyaw": -90.0}}
+        self.execute_action(command3)
 
         rospy.sleep(2.0)
 
-        self.control.forward(self.state, distance=1.0)
+        command4 = {"function": "forward", "args": {"distance": 1.0}}
+        self.execute_action(command4)
 
         rospy.sleep(2.0)
 
-        self.control.move(self.state, dx=1.0, dy=-1.0, dyaw=30.0)
-
+        command5 = {"function": "move", "args": {"dx": 1.0, "dy": -1.0, "dyaw": 30.0}}
+        self.execute_action(command5)
         rospy.sleep(5.0)
 
     def finish(self):

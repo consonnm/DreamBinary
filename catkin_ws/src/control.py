@@ -1,3 +1,4 @@
+import json
 import math
 
 from geometry_msgs.msg import Point, Vector3
@@ -33,6 +34,23 @@ class PositionController:
         yaw = state.yaw + dyaw_rad
         goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=yaw, yaw_dot=0.0)
         self.pub_discrete.publish(goal)
+
+    def execute_command(self, state: State, command_json) -> bool:
+        try:
+            command = json.loads(command_json) if isinstance(command_json, str) else command_json
+            function_name = command.get("function")
+            args = command.get("args", {})
+
+            if hasattr(self, function_name) and callable(getattr(self, function_name)):
+                method = getattr(self, function_name)
+                method(state, **args)
+                return True
+            else:
+                print(f"Unknown function: {function_name}")
+                return False
+        except Exception as e:
+            print(f"Error executing command: {e}")
+            return False
 
 
 class VelocityController:
