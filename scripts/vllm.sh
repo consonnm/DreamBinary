@@ -16,4 +16,5 @@ exec 2> >(tee -a $LOG_FILE >&2)
 vllm serve $model_path \
     --host 0.0.0.0 \
     --port 1234 \
-    --max-model-len 2048
+    --max-model-len 2048 \
+    --served "Qwen2.5-VL-3B-Instruct-AWQ"

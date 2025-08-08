@@ -34,7 +34,7 @@ class VLNDemoMock:
 
         self.state = State()
         self.control = PositionController(self.target_pub_discrete)
-        self.llm = LLM(model_name_or_path="/data/Qwen/Qwen2.5-VL-3B-Instruct-AWQ")
+        self.llm = LLM(base_url="http://localhost:1234", model_name="Qwen2.5-VL-3B-Instruct-AWQ")
 
     def execute_action(self, command_json) -> bool:
         return self.control.execute_command(self.state, command_json)
