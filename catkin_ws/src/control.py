@@ -2,6 +2,7 @@ import inspect
 import json
 import math
 
+import rospy
 from geometry_msgs.msg import Point, Vector3
 from magv_vln_msgs.msg import PositionCommand
 from state import State
@@ -23,6 +24,7 @@ class PositionController:
         z = state.z
         goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=state.yaw, yaw_dot=0.0)
         self.pub_discrete.publish(goal)
+        rospy.sleep(3.0)
 
     def turn(self, state: State, dyaw: float):
         """
@@ -38,6 +40,7 @@ class PositionController:
             position=Point(state.x, state.y, state.z), velocity=Vector3(0, 0, 0), yaw=yaw, yaw_dot=0.0
         )
         self.pub_discrete.publish(goal)
+        rospy.sleep(3.0)
 
     def move(self, state: State, dx: float = 0.0, dy: float = 0.0, dz: float = 0.0, dyaw: float = 0.0):
         """
@@ -56,6 +59,7 @@ class PositionController:
         yaw = state.yaw + dyaw_rad
         goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=yaw, yaw_dot=0.0)
         self.pub_discrete.publish(goal)
+        rospy.sleep(3.0)
 
     def available_actions(self):
         actions = []
