@@ -7,6 +7,7 @@ import sensor_msgs.point_cloud2 as pc2
 import tf
 from control import PositionController
 from geometry_msgs.msg import Twist
+from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
 from nav_msgs.msg import Odometry
 from PIL import Image
@@ -33,6 +34,7 @@ class VLNDemoMock:
 
         self.state = State()
         self.control = PositionController(self.target_pub_discrete)
+        self.llm = LLM(model_name_or_path="/data/Qwen/Qwen2.5-VL-3B-Instruct-AWQ")
 
     def execute_action(self, command_json) -> bool:
         return self.control.execute_command(self.state, command_json)
@@ -64,6 +66,10 @@ class VLNDemoMock:
         Callback function for receiving instruction messages
         """
         self.state.instruction = msg.data
+        print("-->> test llm gen")
+        print("instruction: ", self.state.instruction)
+        print(self.llm.gen(self.state.instruction))
+        print("--<< test llm gen")
         self.action()
         self.finish()
 

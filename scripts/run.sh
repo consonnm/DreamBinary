@@ -33,4 +33,19 @@ touch $LOG_FILE
 exec 1> >(tee -a $LOG_FILE)
 exec 2> >(tee -a $LOG_FILE >&2)
 
+bash /vllm.sh 
+# Wait for vllm to be ready
+echo "Waiting for vllm to start..."
+cnt=0
+while ! curl -s http://localhost:1234/health > /dev/null 2>&1; do
+    echo "vllm not ready yet, waiting..."
+    sleep 5
+    cnt=$((cnt+1))
+    if [ $cnt -gt 20 ]; then
+        echo "vllm not ready after 10 retries, exiting..."
+        break
+    fi
+done
+echo "vllm is ready, starting python script..."
+
 python3 /catkin_ws/src/vln.py
