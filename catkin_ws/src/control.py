@@ -1,3 +1,4 @@
+import inspect
 import json
 import math
 
@@ -11,6 +12,12 @@ class PositionController:
         self.pub_discrete = pub_discrete
 
     def forward(self, state: State, distance: float):
+        """
+        Move the drone forward by a specified distance.
+
+        Args:
+            distance (float): The distance to move forward in meters.
+        """
         x = state.x + distance * math.cos(state.yaw)
         y = state.y + distance * math.sin(state.yaw)
         z = state.z
@@ -18,6 +25,12 @@ class PositionController:
         self.pub_discrete.publish(goal)
 
     def turn(self, state: State, dyaw: float):
+        """
+        Turn the drone by a specified angle.
+
+        Args:
+            dyaw (float): The angle to turn in degrees.
+        """
         # degree to radian
         dyaw = dyaw * math.pi / 180.0
         yaw = state.yaw + dyaw
@@ -27,6 +40,15 @@ class PositionController:
         self.pub_discrete.publish(goal)
 
     def move(self, state: State, dx: float = 0.0, dy: float = 0.0, dz: float = 0.0, dyaw: float = 0.0):
+        """
+        Move the drone to a specified position and orientation.
+
+        Args:
+            dx (float): The distance to move in x axis in meters.
+            dy (float): The distance to move in y axis in meters.
+            dz (float): The distance to move in z axis in meters.
+            dyaw (float): The angle to turn in degrees.
+        """
         dyaw_rad = dyaw * math.pi / 180.0
         x = state.x + dx
         y = state.y + dy
@@ -34,6 +56,37 @@ class PositionController:
         yaw = state.yaw + dyaw_rad
         goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=yaw, yaw_dot=0.0)
         self.pub_discrete.publish(goal)
+
+    def available_actions(self):
+        actions = []
+
+        for attr_name in dir(self):
+            attr = getattr(self, attr_name)
+            if callable(attr) and not attr_name.startswith("_") and attr_name != "execute_command":
+                # 获取函数签名
+                sig = inspect.signature(attr)
+                parameters = {}
+                sig_str = ""
+
+                # 提取参数信息（跳过self和state参数）
+                for param_name, param in sig.parameters.items():
+                    if param_name not in ["self", "state"]:
+                        param_info = {
+                            "type": param.annotation.__name__ if param.annotation != inspect.Parameter.empty else "Any",
+                            "default": param.default if param.default != inspect.Parameter.empty else None,
+                            "required": param.default == inspect.Parameter.empty,
+                        }
+                        parameters[param_name] = param_info
+                        sig_str += f"{param_name}: {param_info['type']}, "
+
+                sig_str = "(" + sig_str[:-2] + ")"
+                docstring = inspect.getdoc(attr) or "No description available"
+
+                actions.append(
+                    {"function": attr_name, "args": parameters, "signature": sig_str, "docstring": docstring}
+                )
+
+        return actions
 
     def execute_command(self, state: State, command_json) -> bool:
         try:
