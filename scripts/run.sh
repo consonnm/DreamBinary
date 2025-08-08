@@ -33,7 +33,7 @@ touch $LOG_FILE
 exec 1> >(tee -a $LOG_FILE)
 exec 2> >(tee -a $LOG_FILE >&2)
 
-bash /vllm.sh 
+bash /vllm.sh & 
 # Wait for vllm to be ready
 echo "Waiting for vllm to start..."
 cnt=0
