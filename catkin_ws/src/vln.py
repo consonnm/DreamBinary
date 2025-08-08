@@ -37,33 +37,21 @@ class VLNDemoMock:
     def execute_action(self, command_json) -> bool:
         return self.control.execute_command(self.state, command_json)
 
+    def llm_gen(self):
+        command_list = [
+            {"function": "forward", "args": {"distance": -1.0}},
+            {"function": "turn", "args": {"dyaw": 90.0}},
+            {"function": "turn", "args": {"dyaw": -90.0}},
+            {"function": "forward", "args": {"distance": 1.0}},
+            {"function": "move", "args": {"dx": 1.0, "dy": -1.0, "dyaw": 30.0}},
+        ]
+        import random
+
+        return random.choice(command_list)
+
     def action(self):
-        # 等待2秒
-        rospy.sleep(2.0)
-
-        command1 = {"function": "forward", "args": {"distance": -1.0}}
-        self.execute_action(command1)
-
-        rospy.sleep(3.0)
-
-        command2 = {"function": "turn", "args": {"dyaw": 90.0}}
-        self.execute_action(command2)
-
-        rospy.sleep(3.0)
-
-        command3 = {"function": "turn", "args": {"dyaw": -90.0}}
-        self.execute_action(command3)
-
-        rospy.sleep(2.0)
-
-        command4 = {"function": "forward", "args": {"distance": 1.0}}
-        self.execute_action(command4)
-
-        rospy.sleep(2.0)
-
-        command5 = {"function": "move", "args": {"dx": 1.0, "dy": -1.0, "dyaw": 30.0}}
-        self.execute_action(command5)
-        rospy.sleep(5.0)
+        action_json = self.llm_gen()
+        self.execute_action(action_json)
 
     def finish(self):
         # 发送状态为0的消息，表示任务结束
