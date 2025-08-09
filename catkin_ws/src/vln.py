@@ -19,6 +19,8 @@ from std_msgs.msg import Int32, String
 
 class VLNDemoMock:
     def __init__(self):
+        self.state = State()
+        self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME")) 
         # 初始化节点
         rospy.init_node("vln_demo_mock", anonymous=True)
 
@@ -26,16 +28,13 @@ class VLNDemoMock:
         self.status_pub = rospy.Publisher("/status", Int32, queue_size=10)
         self.target_pub_discrete = rospy.Publisher("/magv/planning/pos_cmd", PositionCommand, queue_size=10)
         self.target_pub_continuous = rospy.Publisher("/magv/omni_drive_controller/cmd_vel", Twist, queue_size=10)
+        self.control = PositionController(self.target_pub_discrete)
 
         # 创建订阅者，订阅各类话题
         rospy.Subscriber("/instruction", String, self.instruction_callback)
         rospy.Subscriber("/magv/odometry/gt", Odometry, self.odometry_callback)
         rospy.Subscriber("/magv/scan/3d", PointCloud2, self.pointcloud_callback)
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
-
-        self.state = State()
-        self.control = PositionController(self.target_pub_discrete)
-        self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
 
     def execute_action(self, command_json) -> bool:
         return self.control.execute_command(self.state, command_json)
@@ -69,8 +68,8 @@ class VLNDemoMock:
         """
         self.state.instruction = msg.data
         rospy.loginfo("-->> test llm gen")
-        rospy.loginfo("instruction: ", self.state.instruction)
-        rospy.loginfo(self.llm.gen(self.state.instruction))
+        rospy.loginfo("instruction: %s", self.state.instruction)
+        rospy.loginfo("response: %s", str(self.llm.gen(self.state.instruction)))
         rospy.loginfo("--<< test llm gen")
         self.action()
         self.finish()

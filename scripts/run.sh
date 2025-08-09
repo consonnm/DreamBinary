@@ -17,7 +17,7 @@ rosbag record \
   /magv/camera/image_compressed/compressed \
   /magv/omni_drive_controller/cmd_vel \
   /instruction \
-  -O /user_log/rosbag/rosbag_${TIMESTAMP}.bag \
+  -O /user_log/rosbag_${TIMESTAMP}.bag \
   --lz4 &
 
 ##########################
@@ -52,6 +52,6 @@ echo "vllm is ready, starting python script..."
 ROS_LOG_DIR="/user_log" \
 LLM_BASE_URL="http://$host:$port" \
 LLM_MODEL_NAME="$model_name" \
-python3 /catkin_ws/src/vln.py
+/usr/bin/python3 /catkin_ws/src/vln.py
 echo "finish vln, killing vllm..."
 kill $(cat /user_log/vllm.pid)
