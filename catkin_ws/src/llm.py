@@ -1,21 +1,24 @@
-import requests
+from openai import OpenAI
 
 
 class LLM:
     def __init__(self, base_url, model_name):
         self.base_url = base_url
         self.model_name = model_name
+        self.client = OpenAI(
+            api_key="EMPTY",
+            base_url=f"{self.base_url}/v1",
+        )
 
-    def gen(self, prompt, max_tokens=512, temperature=0.7):
-        url = f"{self.base_url}/v1/completions"
-        headers = {"Content-Type": "application/json"}
-        data = {"model": self.model_name, "prompt": prompt, "max_tokens": max_tokens, "temperature": temperature}
-
-        response = requests.post(url, headers=headers, json=data)
-        response.raise_for_status()
-
-        result = response.json()
-        return result["choices"][0]["text"]
+    def gen(self, prompt):
+        response = self.client.chat.completions.create(
+            model=self.model_name,
+            messages=[
+                {"role": "system", "content": "You are a helpful assistant."},
+                {"role": "user", "content": prompt},
+            ],
+        )
+        return response.choices[0].message.content
 
 
 if __name__ == "__main__":

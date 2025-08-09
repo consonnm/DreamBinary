@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import io
+import os
 
 import numpy as np
 import rospy
@@ -34,8 +35,7 @@ class VLNDemoMock:
 
         self.state = State()
         self.control = PositionController(self.target_pub_discrete)
-        self.llm = LLM(base_url="http://localhost:1234", model_name="Qwen2.5-VL-3B-Instruct-AWQ")
-
+        self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
 
     def execute_action(self, command_json) -> bool:
         return self.control.execute_command(self.state, command_json)
@@ -53,8 +53,9 @@ class VLNDemoMock:
         return random.choice(command_list)
 
     def action(self):
-        action_json = self.llm_gen()
-        self.execute_action(action_json)
+        for _ in range(5):
+            action_json = self.llm_gen()
+            self.execute_action(action_json)
 
     def finish(self):
         # 发送状态为0的消息，表示任务结束
@@ -121,6 +122,7 @@ class VLNDemoMock:
 
 
 if __name__ == "__main__":
+    print("VLN Node Starting...")
     try:
         vln_mock = VLNDemoMock()
         rospy.spin()  # 保持节点运行
