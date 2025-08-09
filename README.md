@@ -74,6 +74,11 @@ docker exec -it race_user_sdk_container bash -c "cd /root/catkin_ws && bash"
 bash scripts/commit.sh race_user_sdk_container xxxx
 ```
 
+### 4. new image
+```bash
+vllm+qwen3bawq : uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:vllm_qwen3bawq_v6
+```
+
 # Result
 ```bash
 
