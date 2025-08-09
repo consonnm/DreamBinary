@@ -19,6 +19,7 @@ echo "-->> Timeout set to: ${timeout_minutes} minutes"
 echo "-->> Submitting task..."
 commit_output=$(bash scripts/commit.sh $container_name $tag true | tee /dev/tty)
 
+
 # extract taskID
 task_id=$(echo "$commit_output" | grep -o 'taskID: [0-9]*' | tail -1 | awk '{print $2}')
 
@@ -79,7 +80,7 @@ while true; do
 done
 
 echo "-->> Processing result files..."
-result_dir="result/$task_id/$task_id/"
+result_dir="result/$task_id/"
 
 if [ ! -d "$result_dir" ]; then
     echo "Error: Result directory not found: $result_dir"

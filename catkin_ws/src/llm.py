@@ -21,3 +21,5 @@ class LLM:
 if __name__ == "__main__":
     llm = LLM(base_url="http://localhost:1234", model_name="data/Qwen/Qwen2.5-VL-3B-Instruct-AWQ")
     print(llm.gen("What is the capital of France?"))
+
+
