@@ -17,7 +17,7 @@ echo "-->> Timeout set to: ${timeout_minutes} minutes"
 
 # 提交任务
 echo "-->> Submitting task..."
-commit_output=$(bash scripts/commit.sh $container_name $tag true | tee /dev/tty)
+commit_output=$(bash scripts/commit.sh $container_name $tag true)
 
 
 # extract taskID

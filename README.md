@@ -61,8 +61,6 @@ docker pull uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sd
 ### 2. run
 ```bash
 docker run --platform linux/amd64 -d --name race_user_sdk_container \
--v ./catkin_ws:/root/catkin_ws \
--v ./scripts/run.sh:/root/run.sh \
 uav-challenge.tencentcloudcr.com/uav_challenge_2025/uav_challenge:sdk \
 tail -f /dev/null
 
