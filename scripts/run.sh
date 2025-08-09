@@ -3,7 +3,7 @@ source /opt/ros/noetic/setup.bash
 source /catkin_ws/devel/setup.bash
 
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-
+rm -rf /user_log/*
 ##########################################################################
 ## run rosbag record in background to record ros topics during runtime, ##     
 ## you can add or remove topics as you need                             ##
@@ -23,7 +23,6 @@ rosbag record \
 ##########################
 ## write your code here ##
 ##########################
-
 # save all log to /user_log/log.log
 LOG_FILE=/user_log/log.log
 if [ -f $LOG_FILE ]; then
