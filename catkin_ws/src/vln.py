@@ -68,10 +68,10 @@ class VLNDemoMock:
         Callback function for receiving instruction messages
         """
         self.state.instruction = msg.data
-        print("-->> test llm gen")
-        print("instruction: ", self.state.instruction)
-        print(self.llm.gen(self.state.instruction))
-        print("--<< test llm gen")
+        rospy.loginfo("-->> test llm gen")
+        rospy.loginfo("instruction: ", self.state.instruction)
+        rospy.loginfo(self.llm.gen(self.state.instruction))
+        rospy.loginfo("--<< test llm gen")
         self.action()
         self.finish()
 

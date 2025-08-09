@@ -49,6 +49,7 @@ while ! curl -s http://$host:$port/health > /dev/null 2>&1; do
 done
 echo "vllm is ready, starting python script..."
 
+ROS_LOG_DIR="/user_log" \
 LLM_BASE_URL="http://$host:$port" \
 LLM_MODEL_NAME="$model_name" \
 python3 /catkin_ws/src/vln.py
