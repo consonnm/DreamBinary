@@ -17,10 +17,22 @@ if [ -n "$DATA_ADDRESS" ]; then
         wget "$DATA_ADDRESS" -O "$TASK_DIR/$FILENAME"
         echo "Downloaded to: $TASK_DIR/$FILENAME"
         tar -xvf "$TASK_DIR/$FILENAME" -C "$TASK_DIR" --strip-components=1
+        find "$TASK_DIR" -name "*.log" -type f | while read -r log_file; do
+            echo "$log_file"
+        done
+        find "$TASK_DIR" -name "*.bag" -type f | while read -r bag_file; do
+            docker cp "$bag_file" vis:/root/Desktop
+        done
     elif which curl >/dev/null 2>&1; then
         curl -L "$DATA_ADDRESS" -o "$TASK_DIR/$FILENAME"
         echo "Downloaded to: $TASK_DIR/$FILENAME"
         tar -xvf "$TASK_DIR/$FILENAME" -C "$TASK_DIR" --strip-components=1
+        find "$TASK_DIR" -name "*.log" -type f | while read -r log_file; do
+            echo "$log_file"
+        done
+        find "$TASK_DIR" -name "*.bag" -type f | while read -r bag_file; do
+            docker cp "$bag_file" vis:/root/Desktop
+        done
     else
         echo "Don't find wget or curl, can't download file"
         echo "Please download manually: $DATA_ADDRESS"

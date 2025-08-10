@@ -20,5 +20,5 @@ export CUDA_VISIBLE_DEVICES=$(seq -s, 0 $((CUDA_CNT)))
 vllm serve $model_path \
     --host $host \
     --port $port \
-    --max-model-len 2048 \
+    --max-model-len 20480 \
     --served $model_name

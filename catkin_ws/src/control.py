@@ -3,12 +3,21 @@ import json
 import math
 
 import rospy
+from constant import MAX_ANGLE, MAX_DISTANCE
 from geometry_msgs.msg import Point, Vector3
 from magv_vln_msgs.msg import PositionCommand
 from state import State
 
 
+class ActionResult:
+    SUCCESS = "Success"
+    FAIL = "Fail"
+    STOP = "Stop"
+
+
 class PositionController:
+    available_methods = ["forward", "turn", "move"]
+
     def __init__(self, pub_discrete):
         self.pub_discrete = pub_discrete
 
@@ -17,8 +26,9 @@ class PositionController:
         Move the drone forward by a specified distance.
 
         Args:
-            distance (float): The distance to move forward in meters.
+            distance (float): Move forward in meters.
         """
+        distance = min(distance, MAX_DISTANCE)
         x = state.x + distance * math.cos(state.yaw)
         y = state.y + distance * math.sin(state.yaw)
         z = state.z
@@ -31,8 +41,9 @@ class PositionController:
         Turn the drone by a specified angle.
 
         Args:
-            dyaw (float): The angle to turn in degrees.
+            dyaw (float): Turn in degrees.
         """
+        dyaw = min(dyaw, MAX_ANGLE)
         # degree to radian
         dyaw = dyaw * math.pi / 180.0
         yaw = state.yaw + dyaw
@@ -47,11 +58,13 @@ class PositionController:
         Move the drone to a specified position and orientation.
 
         Args:
-            dx (float): The distance to move in x axis in meters.
-            dy (float): The distance to move in y axis in meters.
-            dz (float): The distance to move in z axis in meters.
-            dyaw (float): The angle to turn in degrees.
+            dx (float): Move in x axis in meters.
+            dy (float): Move in y axis in meters.
+            dz (float): Move in z axis in meters.
+            dyaw (float): Turn in degrees.
         """
+        dx, dy, dz = min(dx, MAX_DISTANCE), min(dy, MAX_DISTANCE), min(dz, MAX_DISTANCE)
+        dyaw = min(dyaw, MAX_ANGLE)
         dyaw_rad = dyaw * math.pi / 180.0
         x = state.x + dx
         y = state.y + dy
@@ -61,11 +74,12 @@ class PositionController:
         self.pub_discrete.publish(goal)
         rospy.sleep(3.0)
 
-    def available_actions(self):
+    @classmethod
+    def available_actions(cls):
         actions = []
 
-        for attr_name in dir(self):
-            attr = getattr(self, attr_name)
+        for attr_name in cls.available_methods:
+            attr = getattr(cls, attr_name)
             if callable(attr) and not attr_name.startswith("_") and attr_name != "execute_command":
                 # 获取函数签名
                 sig = inspect.signature(attr)
@@ -92,7 +106,7 @@ class PositionController:
 
         return actions
 
-    def execute_command(self, state: State, command_json) -> bool:
+    def execute_command(self, state: State, command_json) -> ActionResult:
         try:
             command = json.loads(command_json) if isinstance(command_json, str) else command_json
             function_name = command.get("function")
@@ -101,13 +115,13 @@ class PositionController:
             if hasattr(self, function_name) and callable(getattr(self, function_name)):
                 method = getattr(self, function_name)
                 method(state, **args)
-                return True
+                return ActionResult.SUCCESS
             else:
-                print(f"Unknown function: {function_name}")
-                return False
+                rospy.logerr(f"Unknown function: {function_name}")
+                return ActionResult.FAIL
         except Exception as e:
-            print(f"Error executing command: {e}")
-            return False
+            rospy.logerr(f"Error executing command: {e}")
+            return ActionResult.FAIL
 
 
 class VelocityController:

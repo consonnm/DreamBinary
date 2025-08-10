@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 from typing import Optional
 
-import numpy as np
-
 
 @dataclass
 class State:
@@ -22,8 +20,10 @@ class State:
     yaw: float = 0  # 目标朝向
     yaw_dot: float = 0
 
-    image: Optional[np.ndarray] = None
+    image: Optional[str] = None
     pointcloud: Optional[list] = None
+
+    updated_image: bool = False
 
     def update(self, **kwargs):
         for key, value in kwargs.items():

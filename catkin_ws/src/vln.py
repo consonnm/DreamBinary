@@ -1,17 +1,19 @@
 #!/usr/bin/env python
-import io
+import base64
+import json
 import os
 
+import cv2
 import numpy as np
 import rospy
 import sensor_msgs.point_cloud2 as pc2
 import tf
-from control import PositionController
+from constant import MARKER_IMG_PATH
+from control import ActionResult, PositionController
 from geometry_msgs.msg import Twist
 from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
 from nav_msgs.msg import Odometry
-from PIL import Image
 from sensor_msgs.msg import CompressedImage, PointCloud2
 from state import State
 from std_msgs.msg import Int32, String
@@ -20,7 +22,15 @@ from std_msgs.msg import Int32, String
 class VLNDemoMock:
     def __init__(self):
         self.state = State()
-        self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME")) 
+        self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
+
+        # Load marker template for detection
+        if os.path.exists(MARKER_IMG_PATH):
+            self.marker_template = cv2.imread(MARKER_IMG_PATH, cv2.IMREAD_GRAYSCALE)
+        else:
+            rospy.logwarn("Marker template not found at: %s", MARKER_IMG_PATH)
+            self.marker_template = None
+
         # 初始化节点
         rospy.init_node("vln_demo_mock", anonymous=True)
 
@@ -36,25 +46,90 @@ class VLNDemoMock:
         rospy.Subscriber("/magv/scan/3d", PointCloud2, self.pointcloud_callback)
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
 
+        # log some infos
+        rospy.loginfo("system_prompt: %s", str(self.llm.system_prompt))
+
     def execute_action(self, command_json) -> bool:
-        return self.control.execute_command(self.state, command_json)
+        func_name = command_json["function"]
+        if func_name in self.control.available_methods:
+            return self.control.execute_command(self.state, command_json)
+        elif func_name == "stop":
+            return ActionResult.STOP
+        else:
+            rospy.logerr("Invalid function name: %s", func_name)
+            return ActionResult.FAIL
 
     def llm_gen(self):
-        command_list = [
-            {"function": "forward", "args": {"distance": -1.0}},
-            {"function": "turn", "args": {"dyaw": 90.0}},
-            {"function": "turn", "args": {"dyaw": -90.0}},
-            {"function": "forward", "args": {"distance": 1.0}},
-            {"function": "move", "args": {"dx": 1.0, "dy": -1.0, "dyaw": 30.0}},
-        ]
-        import random
-
-        return random.choice(command_list)
+        cmd = self.llm.gen(self.state.instruction, self.state.image)
+        cmd = json.loads(cmd)
+        self.state.update(updated_image=False)
+        rospy.loginfo("-->> gen cmd: %s", cmd)
+        return cmd
 
     def action(self):
-        for _ in range(5):
-            action_json = self.llm_gen()
-            self.execute_action(action_json)
+        while True:
+            try:
+                if not self.state.updated_image:
+                    # rospy.loginfo("waiting for image update...")
+                    continue
+                if self.should_stop():
+                    break
+                cmd = self.llm_gen()
+                result = self.execute_action(cmd)
+                if result == ActionResult.STOP:
+                    break
+            except Exception as e:
+                rospy.logerr("Error in action: %s", e)
+
+    def should_stop(self):
+        # TODO:
+        # Threshold for detection (adjust as needed)
+        threshold = 0.45
+        # check if the image contains the marker
+        if self.state.image is None or self.marker_template is None:
+            return False
+
+        try:
+            # Decode base64 image to numpy array
+            image_data = base64.b64decode(self.state.image)
+            nparr = np.frombuffer(image_data, np.uint8)
+            current_image = cv2.imdecode(nparr, cv2.IMREAD_GRAYSCALE)
+
+            if current_image is None:
+                return False
+
+            # Multi-scale template matching to handle size variations from different heights
+            max_confidence = 0
+            scales = [0.5, 0.75, 1.0, 1.25, 1.5]  # Different scales to try
+
+            for scale in scales:
+                # Resize template for current scale
+                template_height, template_width = self.marker_template.shape
+                new_width = int(template_width * scale)
+                new_height = int(template_height * scale)
+
+                if new_width > current_image.shape[1] or new_height > current_image.shape[0]:
+                    continue
+
+                scaled_template = cv2.resize(self.marker_template, (new_width, new_height))
+
+                # Template matching with scaled template
+                result = cv2.matchTemplate(current_image, scaled_template, cv2.TM_CCOEFF_NORMED)
+                _, scale_max_val, _, _ = cv2.minMaxLoc(result)
+
+                if scale_max_val > max_confidence:
+                    max_confidence = scale_max_val
+
+            marker_detected = max_confidence >= threshold
+
+            if marker_detected:
+                rospy.loginfo("Marker detected! Confidence: %.3f", max_confidence)
+
+            return marker_detected
+
+        except Exception as e:
+            rospy.logerr("Error in marker detection: %s", e)
+            return False
 
     def finish(self):
         # 发送状态为0的消息，表示任务结束
@@ -67,10 +142,6 @@ class VLNDemoMock:
         Callback function for receiving instruction messages
         """
         self.state.instruction = msg.data
-        rospy.loginfo("-->> test llm gen")
-        rospy.loginfo("instruction: %s", self.state.instruction)
-        rospy.loginfo("response: %s", str(self.llm.gen(self.state.instruction)))
-        rospy.loginfo("--<< test llm gen")
         self.action()
         self.finish()
 
@@ -113,11 +184,16 @@ class VLNDemoMock:
         """
         Callback function for receiving compressed image messages using Pillow
         """
+        base64_image = base64.b64encode(msg.data).decode("utf-8")
+        self.state.update(
+            image=base64_image,
+            updated_image=True,
+        )
         # 1. 用Pillow解码为PIL.Image对象
-        image = Image.open(io.BytesIO(msg.data))
-        # 2. 转为numpy数组（格式为HWC，RGB）
-        np_image = np.array(image)
-        self.state.image = np_image
+        # image = Image.open(io.BytesIO(msg.data))
+        # # 2. 转为numpy数组（格式为HWC，RGB）
+        # np_image = np.array(image)
+        # self.state.image = np_image
 
 
 if __name__ == "__main__":
@@ -130,5 +206,3 @@ if __name__ == "__main__":
 
         traceback.print_exc()
         pass
-
-
