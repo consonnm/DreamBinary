@@ -28,3 +28,7 @@ class State:
     def update(self, **kwargs):
         for key, value in kwargs.items():
             setattr(self, key, value)
+
+    @property
+    def position(self):
+        return self.x, self.y, self.z

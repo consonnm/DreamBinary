@@ -26,7 +26,8 @@ class PositionController:
         Move the drone forward by a specified distance.
 
         Args:
-            distance (float): Move forward in meters.
+            distance (float): Move forward in meters. Positive value means forward.
+                Negative value means backward. value range: [-5, 5]
         """
         distance = min(distance, MAX_DISTANCE)
         x = state.x + distance * math.cos(state.yaw)
@@ -41,7 +42,7 @@ class PositionController:
         Turn the drone by a specified angle.
 
         Args:
-            dyaw (float): Turn in degrees.
+            dyaw (float): Turn in degrees. value range: [-180, 180]
         """
         dyaw = min(dyaw, MAX_ANGLE)
         # degree to radian
@@ -58,10 +59,10 @@ class PositionController:
         Move the drone to a specified position and orientation.
 
         Args:
-            dx (float): Move in x axis in meters.
-            dy (float): Move in y axis in meters.
-            dz (float): Move in z axis in meters.
-            dyaw (float): Turn in degrees.
+            dx (float): Move in x axis in meters. value range: [-5, 5]
+            dy (float): Move in y axis in meters. value range: [-5, 5]
+            dz (float): Move in z axis in meters. value range: [-5, 5]
+            dyaw (float): Turn in degrees. value range: [-180, 180]
         """
         dx, dy, dz = min(dx, MAX_DISTANCE), min(dy, MAX_DISTANCE), min(dz, MAX_DISTANCE)
         dyaw = min(dyaw, MAX_ANGLE)

@@ -1,6 +1,5 @@
 from typing import Optional
 
-from constant import MAX_DISTANCE
 from control import PositionController
 from openai import OpenAI
 
@@ -14,21 +13,20 @@ class LLM:
             base_url=f"{self.base_url}/v1",
         )
         self.system_prompt = (
-            "You are a helpful assistant. Control the drone to complete the task "
-            "following the instruction. The image is the current view of the drone.\n"
+            "You are a helpful assistant. Control the drone to achieve the destination following the instruction. "
+            "The destination is the black and white pixel marker place. "
+            "The provided image is the current view of the drone.\n"
             "You can use the following commands to control the drone:\n"
             "{}\n\n"
-            "If the drone is stopping in `a black and white pixel marker place` currently, "
-            'please return \'{{"function": "stop"}}\'.\n\n'
             "Note:\n"
             "1. Please use the available commands to control the drone.\n"
-            "2. Move no more than {} meters each time, avoiding the drone crash.\n"
-            "3. It is recommended to use the smaller value and more times to control the drone.\n"
-            "4. Please check if it is time to stop strictly.\n\n"
+            "2. It is recommended to use the smaller value and more times to control the drone.\n"
+            "3. If `destination score` is provided, it represents the degree of proximity to the destination. "
+            "A larger score means closer to the destination, so you can make smaller movements. "
             "Please just return the command in json format, do not include any other text.\n"
             "Example:\n"
             '{{"function": "function_name", "args": {{"arg_name": "arg_value"}}}}'
-        ).format(["\n".join(str(action) for action in PositionController.available_actions())], MAX_DISTANCE)
+        ).format("\n".join(str(action) for action in PositionController.available_actions()))
 
         self.history = [{"role": "system", "content": self.system_prompt}]
         self.limit = 3

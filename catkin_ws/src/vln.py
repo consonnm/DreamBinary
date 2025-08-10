@@ -13,6 +13,7 @@ from control import ActionResult, PositionController
 from geometry_msgs.msg import Twist
 from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
+from match_marker import find_marker
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CompressedImage, PointCloud2
 from state import State
@@ -23,6 +24,7 @@ class VLNDemoMock:
     def __init__(self):
         self.state = State()
         self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
+        self.destination_score = 0
 
         # Load marker template for detection
         if os.path.exists(MARKER_IMG_PATH):
@@ -53,14 +55,17 @@ class VLNDemoMock:
         func_name = command_json["function"]
         if func_name in self.control.available_methods:
             return self.control.execute_command(self.state, command_json)
-        elif func_name == "stop":
-            return ActionResult.STOP
         else:
             rospy.logerr("Invalid function name: %s", func_name)
             return ActionResult.FAIL
 
     def llm_gen(self):
-        cmd = self.llm.gen(self.state.instruction, self.state.image)
+        prompt = self.state.instruction
+        if self.destination_score > 0.5:
+            prompt += f"\nThe destination score is {self.destination_score}, please make smaller movements."
+        else:
+            prompt += f"\nThe destination score is {self.destination_score}, please make larger movements."
+        cmd = self.llm.gen(prompt, self.state.image)
         cmd = json.loads(cmd)
         self.state.update(updated_image=False)
         rospy.loginfo("-->> gen cmd: %s", cmd)
@@ -75,20 +80,15 @@ class VLNDemoMock:
                 if self.should_stop():
                     break
                 cmd = self.llm_gen()
-                result = self.execute_action(cmd)
-                if result == ActionResult.STOP:
-                    break
+                self.execute_action(cmd)
             except Exception as e:
                 rospy.logerr("Error in action: %s", e)
 
     def should_stop(self):
-        # TODO:
-        # Threshold for detection (adjust as needed)
-        threshold = 0.45
-        # check if the image contains the marker
         if self.state.image is None or self.marker_template is None:
             return False
 
+        good_count_threshold = 10
         try:
             # Decode base64 image to numpy array
             image_data = base64.b64decode(self.state.image)
@@ -98,35 +98,14 @@ class VLNDemoMock:
             if current_image is None:
                 return False
 
-            # Multi-scale template matching to handle size variations from different heights
-            max_confidence = 0
-            scales = [0.5, 0.75, 1.0, 1.25, 1.5]  # Different scales to try
-
-            for scale in scales:
-                # Resize template for current scale
-                template_height, template_width = self.marker_template.shape
-                new_width = int(template_width * scale)
-                new_height = int(template_height * scale)
-
-                if new_width > current_image.shape[1] or new_height > current_image.shape[0]:
-                    continue
-
-                scaled_template = cv2.resize(self.marker_template, (new_width, new_height))
-
-                # Template matching with scaled template
-                result = cv2.matchTemplate(current_image, scaled_template, cv2.TM_CCOEFF_NORMED)
-                _, scale_max_val, _, _ = cv2.minMaxLoc(result)
-
-                if scale_max_val > max_confidence:
-                    max_confidence = scale_max_val
-
-            marker_detected = max_confidence >= threshold
-
-            if marker_detected:
-                rospy.loginfo("Marker detected! Confidence: %.3f", max_confidence)
-
-            return marker_detected
-
+            # Use ORB feature matching for more robust detection
+            marker_detected_count = find_marker(
+                self.marker_template, current_image, good_count_threshold=good_count_threshold
+            )
+            rospy.loginfo("-->> current_position: %s", self.state.position)
+            rospy.loginfo("-->> marker_detected_count: %d", marker_detected_count)
+            self.destination_score = marker_detected_count / good_count_threshold
+            return marker_detected_count > good_count_threshold
         except Exception as e:
             rospy.logerr("Error in marker detection: %s", e)
             return False
