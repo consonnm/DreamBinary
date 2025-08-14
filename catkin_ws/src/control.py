@@ -7,7 +7,7 @@ from constant import MAX_ANGLE, MAX_DISTANCE
 from geometry_msgs.msg import Point, Vector3
 from magv_vln_msgs.msg import PositionCommand
 from state import State
-
+from logger_config import log   
 
 class ActionResult:
     SUCCESS = "Success"
@@ -16,7 +16,7 @@ class ActionResult:
 
 
 class PositionController:
-    available_methods = ["forward", "turn", "move"]
+    available_methods = ["forward", "turn", "move", "move_point"]
 
     def __init__(self, pub_discrete):
         self.pub_discrete = pub_discrete
@@ -72,6 +72,27 @@ class PositionController:
         z = state.z + dz
         yaw = state.yaw + dyaw_rad
         goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=yaw, yaw_dot=0.0)
+        self.pub_discrete.publish(goal)
+        rospy.sleep(3.0)
+        
+        
+    def move_point(self, state: State, x: float = 0.0, y: float = 0.0, z: float = 0.0, yaw: float = 0.0):
+        """
+        Move the drone to a specified absolute position and orientation.
+
+        Args:
+            state: Current drone state (for consistency with other methods)
+            x (float): Target x coordinate in meters
+            y (float): Target y coordinate in meters  
+            z (float): Target z coordinate in meters
+            yaw (float): Target yaw angle in degrees
+        """
+        log("Moving to absolute point: x=%.2f, y=%.2f, z=%.2f, yaw=%.2f", x, y, z, yaw)
+        
+        # 角度转换（如果需要）
+        yaw_rad = yaw * math.pi / 180.0 if yaw != 0 else 0.0
+        
+        goal = PositionCommand(position=Point(x, y, z), velocity=Vector3(0, 0, 0), yaw=yaw_rad, yaw_dot=0.0)
         self.pub_discrete.publish(goal)
         rospy.sleep(3.0)
 

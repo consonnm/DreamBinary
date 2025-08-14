@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 import base64
+from datetime import datetime
 import json
+
 import os
 
 import cv2
@@ -13,18 +15,25 @@ from control import ActionResult, PositionController
 from geometry_msgs.msg import Twist
 from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
-from match_marker import find_marker
+from arucoDetector import ArucoDetector
+# from catkin_ws.src.arucoDetector import find_marker
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CompressedImage, PointCloud2
 from state import State
 from std_msgs.msg import Int32, String
+from logger_config import log
+
 
 
 class VLNDemoMock:
     def __init__(self):
+        
         self.state = State()
         self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
-        self.destination_score = 0
+        self.aruco_detector = ArucoDetector()
+        
+
+
 
         # Load marker template for detection
         if os.path.exists(MARKER_IMG_PATH):
@@ -48,9 +57,111 @@ class VLNDemoMock:
         rospy.Subscriber("/magv/scan/3d", PointCloud2, self.pointcloud_callback)
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
 
-        # log some infos
-        rospy.loginfo("system_prompt: %s", str(self.llm.system_prompt))
-
+        self.control_timer = rospy.Timer(rospy.Duration(0.2), self.control_loop)
+        
+        
+        
+    def control_loop(self, event):
+        log("Control loop triggered")
+        if not self.state.tasks:
+            log("No tasks to execute, waiting for instruction...")
+            return
+        if self.state.detected_aruco:
+            log("Aruco marker detected, proceeding to action_aruco")
+            if self.state.x - self.state.aruco_position[0] < 0.1 and \
+                self.state.y - self.state.aruco_position[1] < 0.1:
+                    log("Reached Aruco marker position, stopping control.")
+                    self.finish()
+                    return
+        else:
+            # 执行当前任务
+            task = self.state.tasks[self.state.current_task_index]
+            action = task.get("action")
+            target = task.get("target")
+            if(action == 'GOTO'):
+                cmd = {
+                    "function": "forward",
+                    "args": {   
+                        "distance": 2.0  
+                    }    
+                }
+                self.execute_action(cmd)
+                log("CMD: %s", cmd)
+            elif(action == 'turn'):
+                
+                if target == "left":
+                    cmd = {
+                        "function": "turn",
+                        "args": {
+                            "dyaw": -90  # 向左转90度
+                        }
+                    }
+                    self.execute_action(cmd)
+                    log("CMD: %s", cmd)
+                elif target == "right":
+                    cmd = {
+                        "function": "turn",
+                        "args": {
+                            "dyaw": 90  # 向右转90度
+                        }
+                    }
+                    self.execute_action(cmd)
+                    log("CMD: %s", cmd)
+                elif target == "back":
+                    cmd = {
+                        "function": "turn",
+                        "args": {
+                            "dyaw": 180  # 向后转180度
+                        }
+                    }
+                    self.execute_action(cmd)
+                    log("CMD: %s", cmd)
+            elif(action == 'STOP'):
+                if self.state.detected_aruco == False:
+                    log("Aruco marker not detected, continuing to move forward")
+                    cmd = {
+                        "function": "forward",
+                        "args": {
+                            "distance": 2.0  
+                        }
+                    }
+                    self.execute_action(cmd)
+                    log("CMD: %s", cmd)
+        
+        
+        # 如果当前是前进任务
+        if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO":
+            # 检查是否到达目标位置
+            arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
+            if arrived["arrived"]:
+                log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
+                self.state.current_task_index += 1
+                # 执行到最后一个任务更新last_action
+                if self.state.tasks[self.state.current_task_index]["action"] == "STOP":
+                    self.state.last_action = True
+                    log("Last action completed, setting last_action to True")
+                    
+                    
+        if self.state.last_action:
+           status = self.aruco_detector.detect_aruco_from_image(self.state.image)
+           if status['status'] == 'true':
+                log("Aruco marker detected, proceeding to action_aruco")
+                self.state.detected_aruco = True
+                self.state.aruco_position = self.aruco_detector.calculate_aruco_position(self.state, status['tvecs'][0], status['rvecs'][0])
+                log("Aruco marker position: %s", self.state.aruco_position)
+                cmd = {
+                    "function": "move_point",
+                    "args": {
+                        "x": self.state.aruco_position[0],
+                        "y": self.state.aruco_position[1],
+                        "z": self.state.z,           
+                        "yaw": 0
+                    }
+                }
+                self.execute_action(cmd)
+                log("CMD: %s", cmd)
+                    
+                    
     def execute_action(self, command_json) -> bool:
         func_name = command_json["function"]
         if func_name in self.control.available_methods:
@@ -58,57 +169,7 @@ class VLNDemoMock:
         else:
             rospy.logerr("Invalid function name: %s", func_name)
             return ActionResult.FAIL
-
-    def llm_gen(self):
-        prompt = self.state.instruction
-        if self.destination_score > 0.5:
-            prompt += f"\nThe destination score is {self.destination_score}, please make smaller movements."
-        else:
-            prompt += f"\nThe destination score is {self.destination_score}, please make larger movements."
-        cmd = self.llm.gen(prompt, self.state.image)
-        cmd = json.loads(cmd)
-        self.state.update(updated_image=False)
-        rospy.loginfo("-->> gen cmd: %s", cmd)
-        return cmd
-
-    def action(self):
-        while True:
-            try:
-                if not self.state.updated_image:
-                    # rospy.loginfo("waiting for image update...")
-                    continue
-                if self.should_stop():
-                    break
-                cmd = self.llm_gen()
-                self.execute_action(cmd)
-            except Exception as e:
-                rospy.logerr("Error in action: %s", e)
-
-    def should_stop(self):
-        if self.state.image is None or self.marker_template is None:
-            return False
-
-        good_count_threshold = 10
-        try:
-            # Decode base64 image to numpy array
-            image_data = base64.b64decode(self.state.image)
-            nparr = np.frombuffer(image_data, np.uint8)
-            current_image = cv2.imdecode(nparr, cv2.IMREAD_GRAYSCALE)
-
-            if current_image is None:
-                return False
-
-            # Use ORB feature matching for more robust detection
-            marker_detected_count = find_marker(
-                self.marker_template, current_image, good_count_threshold=good_count_threshold
-            )
-            rospy.loginfo("-->> current_position: %s", self.state.position)
-            rospy.loginfo("-->> marker_detected_count: %d", marker_detected_count)
-            self.destination_score = marker_detected_count / good_count_threshold
-            return marker_detected_count > good_count_threshold
-        except Exception as e:
-            rospy.logerr("Error in marker detection: %s", e)
-            return False
+                    
 
     def finish(self):
         # 发送状态为0的消息，表示任务结束
@@ -120,9 +181,18 @@ class VLNDemoMock:
         """
         Callback function for receiving instruction messages
         """
+        
+        #测试多条指令
+        # walk forward to the tree, then turn right, bypass pedestrians and continue to the bench
+        # move forward to the tree, turn right, go straight and stop at the traffic cone
+        
         self.state.instruction = msg.data
-        self.action()
-        self.finish()
+        tasks = self.llm.parse_instruction(self.state.instruction)
+        for task in tasks:
+            action = task.get("action")
+            target = task.get("target")
+            self.state.add_task(action, target)
+
 
     def odometry_callback(self, msg):
         """
@@ -168,15 +238,12 @@ class VLNDemoMock:
             image=base64_image,
             updated_image=True,
         )
-        # 1. 用Pillow解码为PIL.Image对象
-        # image = Image.open(io.BytesIO(msg.data))
-        # # 2. 转为numpy数组（格式为HWC，RGB）
-        # np_image = np.array(image)
-        # self.state.image = np_image
+        
+           
 
 
 if __name__ == "__main__":
-    print("VLN Node Starting...")
+
     try:
         vln_mock = VLNDemoMock()
         rospy.spin()  # 保持节点运行
