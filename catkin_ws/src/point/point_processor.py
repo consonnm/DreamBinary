@@ -44,7 +44,7 @@ class PointProcessor:
 
         # Combine filter conditions
         valid_mask =  distance_mask & robot_footprint_mask & height_mask
-        log(f"Filtered points: {np.sum(valid_mask)} valid out of {len(base_points)} total")
+        # log(f"Filtered points: {np.sum(valid_mask)} valid out of {len(base_points)} total")
         
         
         state.base_points = base_points[valid_mask]

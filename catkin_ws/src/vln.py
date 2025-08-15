@@ -75,7 +75,7 @@ class VLNDemoMock:
         
         
     def control_loop(self, event):
-        log("Control loop triggered")
+        # log("Control loop triggered")
         
         
         if not self.state.tasks:
@@ -97,7 +97,7 @@ class VLNDemoMock:
                 cmd = {
                     "function": "forward",
                     "args": {   
-                        "distance": 1 
+                        "distance": 1.5
                     }    
                 }
                 self.execute_action(cmd)
@@ -131,6 +131,7 @@ class VLNDemoMock:
                     }
                     self.execute_action(cmd)
                     log("CMD: %s", cmd)
+                self.current_task_index += 1
             elif(action == 'STOP'):
                 if self.state.detected_aruco == False:
                     log("Aruco marker not detected, continuing to move forward")
@@ -231,6 +232,9 @@ class VLNDemoMock:
             action = task.get("action")
             target = task.get("target")
             self.state.add_task(action, target)
+        #如果最后一个任务不是STOP，则添加一个STOP任务
+        if self.state.tasks and self.state.tasks[-1]["action"] != "STOP":
+            self.state.add_task("STOP", "")
 
 
     def odometry_callback(self, msg):
@@ -263,7 +267,7 @@ class VLNDemoMock:
         Callback function for receiving pointcloud messages
         """
         
-        log("Pointcloud callback triggered")
+        # log("Pointcloud callback triggered")
         points = pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)
         points = np.array(list(points))
         length_limit = 1
@@ -276,18 +280,18 @@ class VLNDemoMock:
             self.points_collection = []
             points = common_points
         
-        log("update pointcloud_callback with points: %s", points.shape)
+        # log("update pointcloud_callback with points: %s", points.shape)
         base_points = self.point_transformer.lidar2base(points)
         world_points = self.point_transformer.base2map(base_points, self.state.position, self.state.yaw)
         self.state.update(lidar_points=points, base_points=base_points, world_points=world_points)
         self.point_processor.filter_points(self.state)
         
-        
-        vis_pointcloud(self.state.world_points, "world_points", 
-                      self.map.map_resolution, self.map.map_size)
+        # #debug
+        # vis_pointcloud(self.state.world_points, "world_points", 
+        #               self.map.map_resolution, self.map.map_size)
         
         self.map.update(self.state)
-        self.map.visualize_map()
+        # self.map.visualize_map()
         
     
     

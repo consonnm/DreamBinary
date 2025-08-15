@@ -41,16 +41,23 @@ You are a navigation instruction parser. Parse the instruction into simple actio
 
 Instruction: {}
 
+## CRITICAL CONSTRAINTS:
+- Actions are STRICTLY LIMITED to: "TURN", "GOTO", "STOP" - NO OTHER ACTIONS ALLOWED
+- You MUST NOT generate actions like "GO STRAIGHT", "MOVE FORWARD", "GO", etc.
+- Any forward movement to a target is ALWAYS "GOTO"
+
 ## Core Rules:
 1. Extract only the essential navigation targets and turns
 2. Ignore modifiers like "bypass pedestrians", "avoid obstacles" - these are execution details
 3. Each task has only two fields: "action" and "target"
-4. Actions are: "TURN", "GOTO", "STOP"
+4. Actions are STRICTLY: "TURN", "GOTO", "STOP" - NO EXCEPTIONS
 5. Targets for TURN: "left", "right", "back"
 6. Targets for GOTO: "tree", "bench", "traffic_cone", "billboard", "trash", "barrel", "fire_hydrant", "tractor_trailer"
 
 ## Parsing Patterns:
 - "move forward to X" → GOTO X
+- "go straight to X" → GOTO X
+- "move to X" → GOTO X
 - "turn right/left/back" → TURN right/left/back
 - "head to your right" → TURN right
 - "go to X, then Y" → GOTO X, GOTO Y
@@ -64,7 +71,7 @@ Output: [{{"action": "GOTO", "target": "tree"}}, {{"action": "STOP", "target": "
 Input: "turn back, go straight to the tree, turn right, move until reach the bench"
 Output: [{{"action": "TURN", "target": "back"}}, {{"action": "GOTO", "target": "tree"}}, {{"action": "TURN", "target": "right"}}, {{"action": "GOTO", "target": "bench"}}, {{"action": "STOP", "target": ""}}]
 
-Return ONLY the JSON array:
+REMEMBER: ONLY use "TURN", "GOTO", "STOP" as actions. Return ONLY the JSON array:
 """
 
         # 到达检测的提示词

@@ -28,7 +28,7 @@ def vis_pointcloud(points: np.ndarray, tag: str = "", map_resolution=0.1, map_si
         if 0 <= map_x < map_size and 0 <= map_y < map_size:
             image[map_y, map_x] = [255, 255, 255]
 
-    save_image(image, tag)
+    save_image(np.flipud(image), tag)
 
 
 if __name__ == "__main__":

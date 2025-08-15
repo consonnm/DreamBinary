@@ -346,10 +346,10 @@ class ArucoDetector:
             if is_valid:
                 valid_corners.append(corner)
                 valid_ids.append(marker_id)
-                log(f"✓ Marker ID {marker_id[0]} 通过验证 - 面积: {validation_info['area']:.1f}, 矩形度: {validation_info['rectangularity_score']:.3f}")
+                # log(f"✓ Marker ID {marker_id[0]} 通过验证 - 面积: {validation_info['area']:.1f}, 矩形度: {validation_info['rectangularity_score']:.3f}")
             else:
                 reasons_str = "; ".join(validation_info['reasons'])
-                log(f"✗ Marker ID {marker_id[0]} 未通过验证 - {reasons_str}")
+                # log(f"✗ Marker ID {marker_id[0]} 未通过验证 - {reasons_str}")
         
         valid_ids_array = np.array(valid_ids) if valid_ids else np.array([]).reshape(0, 1)
         
@@ -421,7 +421,7 @@ class ArucoDetector:
                     break
                     
                 for param_name, param_type in params_sets:
-                    log(f"尝试: {dict_name} + {img_name} + {param_name}参数")
+                    # log(f"尝试: {dict_name} + {img_name} + {param_name}参数")
                     
                     params = self._create_detector_parameters(param_type)
                     corners, ids, _ = self._detect_markers(processed_img, aruco_dict, params)
@@ -442,7 +442,7 @@ class ArucoDetector:
                                 self._draw_detected_markers(frame, [corner], np.array([marker_id]), (0, 0, 255))
                         
                         if len(valid_ids) > 0:
-                            log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 检测到有效Aruco标记, ID: {valid_ids.flatten()}")
+                            # log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 检测到有效Aruco标记, ID: {valid_ids.flatten()}")
                             detected = True
                             
                             # 只对有效标记进行姿态估计
