@@ -102,7 +102,7 @@ class VLNDemoMock:
                 }
                 self.execute_action(cmd)
                 log("CMD: %s", cmd)
-            elif(action == 'turn'):
+            elif(action == 'TURN'):
                 
                 if target == "left":
                     cmd = {

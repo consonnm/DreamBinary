@@ -236,7 +236,7 @@ class Map:
             # 将检测区域标记为更亮的颜色以便可视化
             # 0=空白区域(黑色), 1=障碍物(白色), 2=检测区域(灰色)
             visual_map_scaled = detection_visual_map * 127  # 0, 127, 254
-            save_image(visual_map_scaled, "detection_area_map")
+            save_image(np.flipud(visual_map_scaled), "detection_area_map")
             log("Detection area visualized and saved")
         
         return has_target
@@ -292,5 +292,6 @@ class Map:
         # save image
         from debug import save_image
 
-        # save_image(self.visited_map * 255, "visited_map")
-        save_image(self.occupancy_map * 255, "occupancy_map")
+        # 垂直翻转地图以匹配世界坐标系
+        # save_image(np.flipud(self.visited_map * 255), "visited_map")
+        save_image(np.flipud(self.occupancy_map * 255), "occupancy_map")
