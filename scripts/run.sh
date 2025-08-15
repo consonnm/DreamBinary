@@ -52,9 +52,8 @@ done
 #   --lz4 &
 
 # rosbag record \
-#   /instruction \
-#   -O /user_log/rosbag_${TIMESTAMP}.bag \
 #   /magv/camera/image_compressed/compressed \
+#   -O /user_log/aa.bag \
 #   --lz4 &
 
 ##########################

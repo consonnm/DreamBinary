@@ -18,3 +18,5 @@ docker push uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aad
 if [ "$to_debug" == "true" ]; then
     bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:$tag test.json 2 2>&1 | tee -a "$log_file"
 fi
+
+# bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:V3 test.json 2 

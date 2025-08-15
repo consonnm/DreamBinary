@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Optional
 
+import numpy as np
+
 
 @dataclass
 class State:
@@ -28,7 +30,6 @@ class State:
 
         # 传感器数据
         self.image: Optional[str] = None  # Base64编码的图像数据
-        self.pointcloud: Optional[list] = None  # 点云数据
 
         # 状态标志
         self.updated_image: bool = False  # 图像更新标志
@@ -37,11 +38,19 @@ class State:
         self.tasks: list = []  # 任务队列
         self.current_task_index: int = 0  # 当前任务索引
         self.last_action: bool = False  # 最后动作标志
-        self.detected_aruco = False  # 是否检测到Aruco标记
+        
         
         # aruco相关信息
-        self.aruco_detected = False
+        self.detected_aruco = False  # 是否检测到Aruco标记
         self.aruco_position = None
+        
+        #中间目标点
+        self.llm_target_detected = False  # 是否检测到中间目标点
+        
+
+        self.lidar_points: Optional[np.ndarray] = None
+        self.base_points: Optional[np.ndarray] = None
+        self.world_points: Optional[np.ndarray] = None
 
     def update(self, **kwargs):
         for key, value in kwargs.items():

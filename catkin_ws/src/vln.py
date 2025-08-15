@@ -15,13 +15,16 @@ from control import ActionResult, PositionController
 from geometry_msgs.msg import Twist
 from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
-from arucoDetector import ArucoDetector
+from aruco_detector import ArucoDetector
 # from catkin_ws.src.arucoDetector import find_marker
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CompressedImage, PointCloud2
 from state import State
 from std_msgs.msg import Int32, String
 from logger_config import log
+from utils import find_common_points
+from point import Map, PointProcessor, PointTransformer
+from debug import vis_pointcloud
 
 
 
@@ -29,8 +32,18 @@ class VLNDemoMock:
     def __init__(self):
         
         self.state = State()
+        
         self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
+        
+        
         self.aruco_detector = ArucoDetector()
+        
+        
+        
+        self.point_processor = PointProcessor()
+        self.point_transformer = PointTransformer()
+        self.map = Map()
+        self.points_collection = []
         
 
 
@@ -63,6 +76,8 @@ class VLNDemoMock:
         
     def control_loop(self, event):
         log("Control loop triggered")
+        
+        
         if not self.state.tasks:
             log("No tasks to execute, waiting for instruction...")
             return
@@ -82,7 +97,7 @@ class VLNDemoMock:
                 cmd = {
                     "function": "forward",
                     "args": {   
-                        "distance": 2.0  
+                        "distance": 1 
                     }    
                 }
                 self.execute_action(cmd)
@@ -122,7 +137,7 @@ class VLNDemoMock:
                     cmd = {
                         "function": "forward",
                         "args": {
-                            "distance": 2.0  
+                            "distance": 1.0  
                         }
                     }
                     self.execute_action(cmd)
@@ -130,19 +145,31 @@ class VLNDemoMock:
         
         
         # 如果当前是前进任务
-        if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO":
-            # 检查是否到达目标位置
-            arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
-            if arrived["arrived"]:
-                log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
-                self.state.current_task_index += 1
-                # 执行到最后一个任务更新last_action
-                if self.state.tasks[self.state.current_task_index]["action"] == "STOP":
-                    self.state.last_action = True
-                    log("Last action completed, setting last_action to True")
+        if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO" :
+            if not self.state.llm_target_detected:
+                # 检查是否到达目标位置
+                arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
+                if arrived["arrived"]:
+                    log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
+                    self.state.llm_target_detected = True
+            else:#self.map.has_target_nearby(self.state)
+                if self.map.has_target_nearby(self.state):
+                    log("Target nearby detected, proceeding to action_aruco")
+                    # 把图片输出出来
+                    with open(f"/user_log/target_point_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log", "wb") as f:
+                        f.write(base64.b64decode(self.state.image))
+                    self.state.current_task_index += 1
+                    # 执行到最后一个任务更新last_action
+                    if self.state.tasks[self.state.current_task_index]["action"] == "STOP":
+                        self.state.last_action = True
+                        log("Last action completed, setting last_action to True")
+                    self.state.llm_target_detected = False
+                else:
+                    with open(f"/user_log/no_{datetime.now().strftime('%M%S')}.jpg", "wb") as f:
+                        f.write(base64.b64decode(self.state.image))
                     
-                    
-        if self.state.last_action:
+        #倒二个任务开始检测标记   
+        if self.state.current_task_index >= len(self.state.tasks)-2:
            status = self.aruco_detector.detect_aruco_from_image(self.state.image)
            if status['status'] == 'true':
                 log("Aruco marker detected, proceeding to action_aruco")
@@ -176,6 +203,18 @@ class VLNDemoMock:
         status_msg = Int32()
         status_msg.data = 0
         self.status_pub.publish(status_msg)
+
+        # 停止定时器
+        if hasattr(self, 'control_timer'):
+            self.control_timer.shutdown()
+            log("Control timer stopped")
+    
+            
+        # 延迟后关闭节点
+        rospy.Timer(rospy.Duration(10.0), self._delayed_shutdown, oneshot=True)
+        log("System will shutdown in 2 seconds...")
+        
+        
 
     def instruction_callback(self, msg):
         """
@@ -217,22 +256,48 @@ class VLNDemoMock:
             vel_yaw=msg.twist.twist.angular.z,
         )
 
-    # 这里是一个输出全部点云数据的示例，仅作参考
-    # 这里使用senser_msgs解析和操作 PointCloud2 数据的工具库，选手也可以自行选用其他库，如ros_numpy
+
+    
     def pointcloud_callback(self, msg):
         """
         Callback function for receiving pointcloud messages
         """
-        # 读取点云中的点，并滤除异常值
+        
+        log("Pointcloud callback triggered")
         points = pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)
-        self.state.pointcloud = list(points)
+        points = np.array(list(points))
+        length_limit = 1
 
-    # 这里是一个输出接收图像的示例，仅作参考
-    # 这里使用numpy和Pillow库处理压缩图像
+        if self.state.base_points is not None and len(self.points_collection) < length_limit:
+            self.points_collection.append(points)
+            return
+        elif len(self.points_collection) == length_limit:
+            common_points = find_common_points(self.points_collection)
+            self.points_collection = []
+            points = common_points
+        
+        log("update pointcloud_callback with points: %s", points.shape)
+        base_points = self.point_transformer.lidar2base(points)
+        world_points = self.point_transformer.base2map(base_points, self.state.position, self.state.yaw)
+        self.state.update(lidar_points=points, base_points=base_points, world_points=world_points)
+        self.point_processor.filter_points(self.state)
+        
+        
+        vis_pointcloud(self.state.world_points, "world_points", 
+                      self.map.map_resolution, self.map.map_size)
+        
+        self.map.update(self.state)
+        self.map.visualize_map()
+        
+    
+    
     def image_callback(self, msg):
         """
         Callback function for receiving compressed image messages using Pillow
         """
+        # if self.state.updated_image:
+        #     return
+        
         base64_image = base64.b64encode(msg.data).decode("utf-8")
         self.state.update(
             image=base64_image,
