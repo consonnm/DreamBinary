@@ -160,9 +160,9 @@ class Map:
         world_y = (map_pos[1] - self.map_center) * self.map_resolution
         return world_x, world_y
 
-    def has_target_nearby(self, state: State, detection_radius=1.5, min_cluster_size=5, max_cluster_size=50):
+    def has_target_nearby(self, state: State, detection_radius=1.8, min_cluster_size=5, max_cluster_size=50):
         """
-        检测小车正对方向r米的180度半圆范围内是否有障碍物聚集(树、垃圾桶等)
+        检测小车正对方向r米的90度扇形范围内是否有障碍物聚集(树、垃圾桶等)
         
         Args:
             state: 当前状态，包含位置和朝向
@@ -175,19 +175,19 @@ class Map:
         """
         current_map_x, current_map_y = self.world_to_map(state.position)
         
-        # 180度半圆的角度范围
-        semicircle_rad = math.pi  # 180度
+        # 90度扇形的角度范围（从中间向左向右各45度）
+        sector_rad = math.pi / 2  # 90度
         detection_range_pixels = int(detection_radius / self.map_resolution)
         
         # 创建occupancy_map的副本用于可视化
         detection_visual_map = self.occupancy_map.copy()
         
-        # 收集180度半圆范围内的所有障碍物点和检测区域点
+        # 收集90度扇形范围内的所有障碍物点和检测区域点
         obstacle_points = []
         detection_area_points = []
         
         angle_step = 0.05
-        for angle_offset in np.arange(-semicircle_rad / 2, semicircle_rad / 2, angle_step):
+        for angle_offset in np.arange(-sector_rad / 2, sector_rad / 2, angle_step):
             current_angle = state.yaw + angle_offset
             
             for distance in range(1, detection_range_pixels + 1):
@@ -205,7 +205,7 @@ class Map:
                 if self.occupancy_map[check_y, check_x] == 1:
                     obstacle_points.append((check_x, check_y))
         
-        log("Total obstacle points in semicircle range: {}".format(len(obstacle_points)))
+        log("Total obstacle points in sector range: {}".format(len(obstacle_points)))
         
         if len(obstacle_points) < min_cluster_size:
             log("No sufficient obstacle points found: {} (need >= {})".format(len(obstacle_points), min_cluster_size))

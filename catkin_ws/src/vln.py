@@ -2,6 +2,8 @@
 import base64
 from datetime import datetime
 import json
+import math
+import threading
 
 import os
 
@@ -10,8 +12,9 @@ import numpy as np
 import rospy
 import sensor_msgs.point_cloud2 as pc2
 import tf
+import message_filters
 from constant import MARKER_IMG_PATH
-from control import ActionResult, PositionController
+from control import ActionResult, VelocityController
 from geometry_msgs.msg import Twist
 from llm import LLM
 from magv_vln_msgs.msg import PositionCommand
@@ -31,22 +34,23 @@ from debug import vis_pointcloud
 class VLNDemoMock:
     def __init__(self):
         
-        self.state = State()
         
+        # 初始化节点后再创建Map，确保ROS参数可用
+        rospy.init_node("vln_demo_mock", anonymous=True)
+        
+        # 初始化各个组件
+        self.map = Map()
+        self.state = State()
+        self.aruco_detector = ArucoDetector()
+        self.point_processor = PointProcessor()
+        self.point_transformer = PointTransformer()
+        
+        # 添加初始化标志
+        self.initial_alignment_done = False
+                
         self.llm = LLM(base_url=os.getenv("LLM_BASE_URL"), model_name=os.getenv("LLM_MODEL_NAME"))
         
         
-        self.aruco_detector = ArucoDetector()
-        
-        
-        
-        self.point_processor = PointProcessor()
-        self.point_transformer = PointTransformer()
-        self.map = Map()
-        self.points_collection = []
-        
-
-
 
         # Load marker template for detection
         if os.path.exists(MARKER_IMG_PATH):
@@ -55,176 +59,204 @@ class VLNDemoMock:
             rospy.logwarn("Marker template not found at: %s", MARKER_IMG_PATH)
             self.marker_template = None
 
-        # 初始化节点
-        rospy.init_node("vln_demo_mock", anonymous=True)
 
         # 创建发布者，发布到/status话题
         self.status_pub = rospy.Publisher("/status", Int32, queue_size=10)
         self.target_pub_discrete = rospy.Publisher("/magv/planning/pos_cmd", PositionCommand, queue_size=10)
         self.target_pub_continuous = rospy.Publisher("/magv/omni_drive_controller/cmd_vel", Twist, queue_size=10)
-        self.control = PositionController(self.target_pub_discrete)
+        self.velocity_control = VelocityController(self.target_pub_continuous)
 
-        # 创建订阅者，订阅各类话题
+        # 确保所有组件初始化完成后再创建订阅者
+        rospy.loginfo("All components initialized, starting subscribers...")
         rospy.Subscriber("/instruction", String, self.instruction_callback)
-        rospy.Subscriber("/magv/odometry/gt", Odometry, self.odometry_callback)
-        rospy.Subscriber("/magv/scan/3d", PointCloud2, self.pointcloud_callback)
         rospy.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage, self.image_callback)
+        
+        # 单独的里程计订阅者（用于状态更新）
+        rospy.Subscriber("/magv/odometry/gt", Odometry, self.odometry_callback)
+        
+        # 创建时间同步的订阅者（仅用于点云和地图更新）
+        self.odom_sub = message_filters.Subscriber("/magv/odometry/gt", Odometry)
+        self.pc_sub = message_filters.Subscriber("/magv/scan/3d", PointCloud2)
+        
+        # 使用ApproximateTimeSynchronizer进行时间同步
+        self.sync = message_filters.ApproximateTimeSynchronizer(
+            [self.odom_sub, self.pc_sub], 
+            queue_size=10, 
+            slop=0.05  # 100ms容差
+        )
+        self.sync.registerCallback(self.synchronized_callback)
 
-        self.control_timer = rospy.Timer(rospy.Duration(0.2), self.control_loop)
+
+        self.control_timer = rospy.Timer(rospy.Duration(0.1), self.velocity_control_loop, oneshot=True)
         
-        
-        
-    def control_loop(self, event):
-        # log("Control loop triggered")
-        
-        
-        if not self.state.tasks:
-            log("No tasks to execute, waiting for instruction...")
-            return
-        if self.state.detected_aruco:
-            log("Aruco marker detected, proceeding to action_aruco")
-            if self.state.x - self.state.aruco_position[0] < 0.1 and \
-                self.state.y - self.state.aruco_position[1] < 0.1:
+        rospy.loginfo("VLN system initialization complete")
+    
+    def velocity_control_loop(self, _):
+        """
+        使用速度控制实现相同功能的主循环
+        """
+        while not rospy.is_shutdown():
+            # 检查点云数据是否就绪
+            if self.state.world_points is None:
+                log("Waiting for point cloud data...")
+                rospy.sleep(0.1)
+                continue
+            
+            with self.state.position_update_lock:
+                position_ready = self.state.position_update_done
+            if not position_ready:
+                log("Waiting for position update...")
+                rospy.sleep(0.1)
+                continue
+            
+            # 在第一次里程计更新后执行初始停止
+            if not self.initial_alignment_done:
+                log("Initial velocity control setup...")
+                self.velocity_control.stop(self.state)
+                self.initial_alignment_done = True
+                rospy.sleep(0.1)
+                continue
+                
+            if not self.state.tasks:
+                log("No tasks to execute, waiting for instruction...")
+                self.velocity_control.stop(self.state)
+                rospy.sleep(0.1)
+                continue
+                
+            if self.state.detected_aruco:
+                log("Aruco marker detected, stopping vehicle")
+                self.velocity_control.stop(self.state)
+                if abs(self.state.x - self.state.aruco_position[0]) < 0.1 and \
+                   abs(self.state.y - self.state.aruco_position[1]) < 0.1:
                     log("Reached Aruco marker position, stopping control.")
                     self.finish()
                     return
-        else:
-            # 执行当前任务
-            task = self.state.tasks[self.state.current_task_index]
-            action = task.get("action")
-            target = task.get("target")
-            if(action == 'GOTO'):
-                cmd = {
-                    "function": "forward",
-                    "args": {   
-                        "distance": 1.5
-                    }    
-                }
-                self.execute_action(cmd)
-                log("CMD: %s", cmd)
-            elif(action == 'TURN'):
+            else:
+                log("Current task is %s, proceeding with velocity control loop", self.state.tasks[self.state.current_task_index])
                 
-                if target == "left":
-                    cmd = {
-                        "function": "turn",
-                        "args": {
-                            "dyaw": -90  # 向左转90度
-                        }
-                    }
-                    self.execute_action(cmd)
-                    log("CMD: %s", cmd)
-                elif target == "right":
-                    cmd = {
-                        "function": "turn",
-                        "args": {
-                            "dyaw": 90  # 向右转90度
-                        }
-                    }
-                    self.execute_action(cmd)
-                    log("CMD: %s", cmd)
-                elif target == "back":
-                    cmd = {
-                        "function": "turn",
-                        "args": {
-                            "dyaw": 180  # 向后转180度
-                        }
-                    }
-                    self.execute_action(cmd)
-                    log("CMD: %s", cmd)
-                self.current_task_index += 1
-            elif(action == 'STOP'):
-                if self.state.detected_aruco == False:
-                    log("Aruco marker not detected, continuing to move forward")
-                    cmd = {
-                        "function": "forward",
-                        "args": {
-                            "distance": 1.0  
-                        }
-                    }
-                    self.execute_action(cmd)
-                    log("CMD: %s", cmd)
-        
-        
-        # 如果当前是前进任务
-        if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO" :
-            if not self.state.llm_target_detected:
-                # 检查是否到达目标位置
-                arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
-                if arrived["arrived"]:
-                    log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
-                    self.state.llm_target_detected = True
-            else:#self.map.has_target_nearby(self.state)
-                if self.map.has_target_nearby(self.state):
-                    log("Target nearby detected, proceeding to action_aruco")
-                    # 把图片输出出来
-                    with open(f"/user_log/target_point_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log", "wb") as f:
-                        f.write(base64.b64decode(self.state.image))
+                task = self.state.tasks[self.state.current_task_index]
+                log("Current position: (%f, %f, %f，%f)", self.state.x, self.state.y, self.state.z, self.state.yaw)
+                
+                action = task.get("action")
+                target = task.get("target")
+                
+                if action == 'GOTO':
+                    # 持续向前移动直到检测到目标
+                    self.velocity_control.forward(self.state, speed=0.5)
+                    log("CMD: forward with velocity control")
+                    
+                elif action == 'TURN':
+                    # 基于时间的转向控制
+                    angular_speed = 1  # 角速度 rad/s
+                    
+                    if target == "left":
+                        # 左转：当前角度加π/2后对齐到标准方向
+                        desired_yaw = self.velocity_control._normalize_angle(self.state.yaw + math.pi / 2)
+                        target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
+                        log("CMD: executing left turn to %.3f rad", target_yaw)
+                        
+                    elif target == "right":
+                        # 右转：当前角度减π/2后对齐到标准方向
+                        desired_yaw = self.velocity_control._normalize_angle(self.state.yaw - math.pi / 2)
+                        target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
+                        log("CMD: executing right turn to %.3f rad", target_yaw)
+                        
+                    elif target == "back":
+                        # 后转：当前角度加π后对齐到标准方向
+                        desired_yaw = self.velocity_control._normalize_angle(self.state.yaw + math.pi)
+                        target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
+                        log("CMD: executing back turn to %.3f rad", target_yaw)
+                    
+                    # 执行精确转向
+                    self.velocity_control.turn(self.state, angular_speed=angular_speed, target_yaw=target_yaw)
+                    
                     self.state.current_task_index += 1
-                    # 执行到最后一个任务更新last_action
-                    if self.state.tasks[self.state.current_task_index]["action"] == "STOP":
-                        self.state.last_action = True
-                        log("Last action completed, setting last_action to True")
-                    self.state.llm_target_detected = False
+                    
+                elif action == 'STOP':
+                    if not self.state.detected_aruco:
+                        log("Aruco marker not detected, continuing to move forward")
+                        self.velocity_control.forward(self.state, speed=1.0)
+                        log("CMD: forward with velocity control")
+                    else:
+                        self.velocity_control.stop(self.state)
+                        log("CMD: stop")
+                
+            # 检查目标检测（与原始逻辑保持一致）
+            if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO":
+                if not self.state.llm_target_detected:
+                    arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
+                    if arrived["arrived"]:
+                        log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
+                        self.state.llm_target_detected = True
+                        self.velocity_control.stop(self.state)
                 else:
-                    with open(f"/user_log/no_{datetime.now().strftime('%M%S')}.jpg", "wb") as f:
-                        f.write(base64.b64decode(self.state.image))
-                    
-        #倒二个任务开始检测标记   
-        if self.state.current_task_index >= len(self.state.tasks)-2:
-           status = self.aruco_detector.detect_aruco_from_image(self.state.image)
-           if status['status'] == 'true':
-                log("Aruco marker detected, proceeding to action_aruco")
-                self.state.detected_aruco = True
-                self.state.aruco_position = self.aruco_detector.calculate_aruco_position(self.state, status['tvecs'][0], status['rvecs'][0])
-                log("Aruco marker position: %s", self.state.aruco_position)
-                cmd = {
-                    "function": "move_point",
-                    "args": {
-                        "x": self.state.aruco_position[0],
-                        "y": self.state.aruco_position[1],
-                        "z": self.state.z,           
-                        "yaw": 0
-                    }
-                }
-                self.execute_action(cmd)
-                log("CMD: %s", cmd)
-                    
-                    
-    def execute_action(self, command_json) -> bool:
-        func_name = command_json["function"]
-        if func_name in self.control.available_methods:
-            return self.control.execute_command(self.state, command_json)
-        else:
-            rospy.logerr("Invalid function name: %s", func_name)
-            return ActionResult.FAIL
-                    
-
-    def finish(self):
-        # 发送状态为0的消息，表示任务结束
-        status_msg = Int32()
-        status_msg.data = 0
-        self.status_pub.publish(status_msg)
-
-        # 停止定时器
-        if hasattr(self, 'control_timer'):
-            self.control_timer.shutdown()
-            log("Control timer stopped")
+                    if self.map.has_target_nearby(self.state):
+                        log("Target nearby detected, proceeding to next task")
+                        self.velocity_control.stop(self.state)
+                        with open(f"/user_log/target_point_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg", "wb") as f:
+                            f.write(base64.b64decode(self.state.image))
+                        self.state.current_task_index += 1
+                        if self.state.current_task_index < len(self.state.tasks) and self.state.tasks[self.state.current_task_index]["action"] == "STOP":
+                            self.state.last_action = True
+                            log("Last action completed, setting last_action to True")
+                        self.state.llm_target_detected = False
+                        
+            # Aruco检测（在倒数第二个任务开始）
+            if self.state.current_task_index >= len(self.state.tasks) - 2:
+                status = self.aruco_detector.detect_aruco_from_image(self.state.image)
+                if status['status'] == 'true':
+                    log("Aruco marker detected, stopping and positioning")
+                    self.velocity_control.stop(self.state)
+                    self.state.detected_aruco = True
+                    self.state.aruco_position = self.aruco_detector.calculate_aruco_position(self.state, status['tvecs'][0], status['rvecs'][0])
+                    log("Aruco marker position: %s", self.state.aruco_position)
+                    # 使用速度控制移动到Aruco位置
+                    self.velocity_control.move(
+                        self.state, 
+                        x=self.state.aruco_position[0],
+                        y=self.state.aruco_position[1]
+                    )
+                    log("CMD: move to Aruco position using velocity control")
     
+    
+       
+    def synchronized_callback(self, odom_msg, pc_msg):
+        """
+        同步处理点云数据和地图更新的回调函数
+        """
             
-        # 延迟后关闭节点
-        rospy.Timer(rospy.Duration(10.0), self._delayed_shutdown, oneshot=True)
-        log("System will shutdown in 2 seconds...")
+        # 使用同步的里程计数据处理点云
+        orientation_q = odom_msg.pose.pose.orientation
+        quaternion = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
+        (_, _, yaw) = tf.transformations.euler_from_quaternion(quaternion)
         
+        current_position = (odom_msg.pose.pose.position.x, odom_msg.pose.pose.position.y, odom_msg.pose.pose.position.z)
+        current_yaw = yaw
+
+        points = pc2.read_points(pc_msg, field_names=("x", "y", "z"), skip_nans=True)
+        points = np.array(list(points))
         
+        base_points = self.point_transformer.lidar2base(points)
+        world_points = self.point_transformer.base2map(base_points, current_position, current_yaw)
+        
+        # 过滤点云并获取过滤后的结果
+        filtered_lidar, filtered_base, filtered_world = self.point_processor.filter_points(
+            points, base_points, world_points)
+        
+        # 使用过滤后的数据更新状态
+        self.state.update(
+            lidar_points=filtered_lidar, 
+            base_points=filtered_base, 
+            world_points=filtered_world
+        )
+        
+        # 更新地图
+        self.map.update(self.state)
 
     def instruction_callback(self, msg):
         """
         Callback function for receiving instruction messages
         """
-        
-        #测试多条指令
-        # walk forward to the tree, then turn right, bypass pedestrians and continue to the bench
-        # move forward to the tree, turn right, go straight and stop at the traffic cone
         
         self.state.instruction = msg.data
         tasks = self.llm.parse_instruction(self.state.instruction)
@@ -237,70 +269,42 @@ class VLNDemoMock:
             self.state.add_task("STOP", "")
 
 
+    
+
+
     def odometry_callback(self, msg):
         """
-        Callback function for receiving odometry messages
+        里程计回调函数，仅用于状态更新
         """
-        # print("-->> odometry_callback")
-        # print(str(msg))
-
         # 提取四元数
         orientation_q = msg.pose.pose.orientation
         quaternion = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
         # 转换为欧拉角
-        (roll, pitch, yaw) = tf.transformations.euler_from_quaternion(quaternion)
-        # magv当前的位置信息保存在msg.pose.pose下（注意有两层pose）
-        # magv当前的速度信息保存在msg.twist.twist下（注意有两层twist）
+        (_, _, yaw) = tf.transformations.euler_from_quaternion(quaternion)
+        
+        # 新位置数据
+        new_x = msg.pose.pose.position.x
+        new_y = msg.pose.pose.position.y
+        new_yaw = yaw
+        
+        # 更新状态（用于控制逻辑）
         self.state.update(
-            x=msg.pose.pose.position.x,
-            y=msg.pose.pose.position.y,
-            yaw=yaw,
+            x=new_x,
+            y=new_y,
+            yaw=new_yaw,
             vel_x=msg.twist.twist.linear.x,
             vel_y=msg.twist.twist.linear.y,
             vel_yaw=msg.twist.twist.angular.z,
         )
+        # 标记位置已更新
+        with self.state.position_update_lock:
+            self.state.position_update_done = True
 
-
-    
-    def pointcloud_callback(self, msg):
-        """
-        Callback function for receiving pointcloud messages
-        """
-        
-        # log("Pointcloud callback triggered")
-        points = pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)
-        points = np.array(list(points))
-        length_limit = 1
-
-        if self.state.base_points is not None and len(self.points_collection) < length_limit:
-            self.points_collection.append(points)
-            return
-        elif len(self.points_collection) == length_limit:
-            common_points = find_common_points(self.points_collection)
-            self.points_collection = []
-            points = common_points
-        
-        # log("update pointcloud_callback with points: %s", points.shape)
-        base_points = self.point_transformer.lidar2base(points)
-        world_points = self.point_transformer.base2map(base_points, self.state.position, self.state.yaw)
-        self.state.update(lidar_points=points, base_points=base_points, world_points=world_points)
-        self.point_processor.filter_points(self.state)
-        
-        # #debug
-        # vis_pointcloud(self.state.world_points, "world_points", 
-        #               self.map.map_resolution, self.map.map_size)
-        
-        self.map.update(self.state)
-        # self.map.visualize_map()
-        
-    
     
     def image_callback(self, msg):
         """
         Callback function for receiving compressed image messages using Pillow
         """
-        # if self.state.updated_image:
-        #     return
         
         base64_image = base64.b64encode(msg.data).decode("utf-8")
         self.state.update(
@@ -308,7 +312,30 @@ class VLNDemoMock:
             updated_image=True,
         )
         
-           
+    def execute_action(self, command_json) -> bool:
+        func_name = command_json["function"]
+        if func_name in self.control.available_methods:
+            return self.control.execute_command(self.state, command_json)
+        else:
+            log("Invalid function name: %s", func_name)
+            return ActionResult.FAIL
+                    
+
+    def finish(self):
+        # 发送状态为0的消息，表示任务结束
+        status_msg = Int32()
+        status_msg.data = 0
+        self.status_pub.publish(status_msg)
+
+        # # 停止定时器
+        # if hasattr(self, 'control_timer'):
+        #     self.control_timer.shutdown()
+        #     log("Control timer stopped")
+    
+            
+        # # 延迟后关闭节点
+        # rospy.Timer(rospy.Duration(10.0), self._delayed_shutdown, oneshot=True)
+        # log("System will shutdown in 2 seconds...")      
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 import numpy as np
 import open3d as o3d
 from entity import Robot
-from state import State
 from logger_config import log
 
 
@@ -11,47 +10,52 @@ class PointProcessor:
         self.min_cluster_size = 100  # 最小点数
         self.max_cluster_size = 25000  # 最大点数
 
-    def filter_points(self, state: State, min_height=0.0, max_height=1.0, min_distance=0.0, max_distance=20.0):
+    def filter_points(self, lidar_points, base_points, world_points, min_height=0.0, max_height=1.0, min_distance=0.0, max_distance=20.0, enable_fov_filter=True):
         """
         Filter points based on height and distance criteria
 
         Args:
-            state: State object containing base_points
+            lidar_points: Lidar coordinate points
+            base_points: Base coordinate points 
+            world_points: World coordinate points
             min_height: Minimum height threshold (points below this are filtered out)
             min_distance: Minimum distance from origin (points closer are filtered out)
             max_distance: Maximum distance from origin (points farther are filtered out)
 
         Returns:
-            Filtered points array or None if no valid points
+            Tuple of (filtered_lidar_points, filtered_base_points, filtered_world_points)
         """
 
-        base_points = state.base_points
-
         if base_points is None or len(base_points) == 0:
-            return
+            return lidar_points, base_points, world_points
+            
         max_height = min(max_height, Robot.height + Robot.safe_distance)
-        min_distance = max(min_distance, Robot.radius)
+        # 调整最小距离，确保过滤掉机器人内部点云
+        min_distance = max(min_distance, Robot.radius + 0.2)
 
         # Filter condition 1: height above minimum threshold
         height_mask = (base_points[:, 2] > min_height) & (base_points[:, 2] < max_height)
 
-        # Filter condition 2: distance within valid range
-        distances = np.sqrt(base_points[:, 0] ** 2 + base_points[:, 1] ** 2 + base_points[:, 2] ** 2)
-        distance_mask = (distances > min_distance) & (distances < max_distance)
+        # Filter condition 2: distance within valid range (3D distance)
+        distances_3d = np.sqrt(base_points[:, 0] ** 2 + base_points[:, 1] ** 2 + base_points[:, 2] ** 2)
+        distance_mask = (distances_3d > min_distance) & (distances_3d < max_distance)
 
-        # # Filter condition 3: robot self (filter out points within robot's cylindrical footprint)
-        robot_footprint_mask = ~(np.sqrt(base_points[:, 0] ** 2 + base_points[:, 1] ** 2) < Robot.radius)
+        # Filter condition 3: robot self (filter out points within robot's cylindrical footprint)
+        # 使用2D距离进行机器人footprint过滤，增大安全半径
+        distances_2d = np.sqrt(base_points[:, 0] ** 2 + base_points[:, 1] ** 2)
+        safety_radius = Robot.radius + 0.3  # 增加0.3m安全距离
+        robot_footprint_mask = distances_2d > safety_radius
 
         # Combine filter conditions
-        valid_mask =  distance_mask & robot_footprint_mask & height_mask
+        valid_mask = distance_mask & robot_footprint_mask & height_mask
         # log(f"Filtered points: {np.sum(valid_mask)} valid out of {len(base_points)} total")
         
+        # Apply mask to all point arrays
+        filtered_base_points = base_points[valid_mask]
+        filtered_lidar_points = lidar_points[valid_mask] if lidar_points is not None else None
+        filtered_world_points = world_points[valid_mask] if world_points is not None else None
         
-        state.base_points = base_points[valid_mask]
-        if state.lidar_points is not None:
-            state.lidar_points = state.lidar_points[valid_mask]
-        if state.world_points is not None:
-            state.world_points = state.world_points[valid_mask]
+        return filtered_lidar_points, filtered_base_points, filtered_world_points
 
     def detect_obstacles(self, world_points: np.ndarray):
         """

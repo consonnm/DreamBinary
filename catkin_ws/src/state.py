@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Optional
+import threading
 
 import numpy as np
 
@@ -51,6 +52,10 @@ class State:
         self.lidar_points: Optional[np.ndarray] = None
         self.base_points: Optional[np.ndarray] = None
         self.world_points: Optional[np.ndarray] = None
+        
+        # 里程计同步机制
+        self.position_update_lock = threading.Lock()  # 添加互斥锁
+        self.position_update_done = False  # 里程计更新标志
 
     def update(self, **kwargs):
         for key, value in kwargs.items():
@@ -64,3 +69,17 @@ class State:
         task = {"action": action}
         task["target"] = target
         self.tasks.append(task)
+    
+    def wait_for_odometry_update(self):
+        """等待里程计更新，使用锁机制确保线程安全"""
+        import rospy
+        
+        with self.position_update_lock:
+            self.position_update_done = False
+        
+        # 等待里程计更新
+        while True:
+            with self.position_update_lock:
+                if self.position_update_done:
+                    break
+            rospy.sleep(0.01)  # 10ms检查间隔

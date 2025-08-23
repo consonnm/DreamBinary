@@ -33,8 +33,8 @@ class ArucoDetector:
         self.min_marker_area = 1000  # 最小标记面积（像素）
         self.max_marker_area = 900000  # 最大标记面积（像素）
         self.min_marker_side_length = 30  # 最小边长（像素）
-        self.rectangle_tolerance = 0.6  # 矩形容差（0-1），越小越严格
-        self.max_aspect_ratio = 5.0  # 最大长宽比（允许长方形，如3:1）
+        self.rectangle_tolerance = 0.8  # 矩形容差（0-1），越小越严格
+        self.max_aspect_ratio = 6.0  # 最大长宽比（允许长方形，如3:1）
         self.min_aspect_ratio = 0.33  # 最小长宽比（如1:3）
         
         # ArUco字典类型 - 兼容新版本API
@@ -349,7 +349,7 @@ class ArucoDetector:
                 # log(f"✓ Marker ID {marker_id[0]} 通过验证 - 面积: {validation_info['area']:.1f}, 矩形度: {validation_info['rectangularity_score']:.3f}")
             else:
                 reasons_str = "; ".join(validation_info['reasons'])
-                # log(f"✗ Marker ID {marker_id[0]} 未通过验证 - {reasons_str}")
+                log(f"✗ Marker ID {marker_id[0]} 未通过验证 - {reasons_str}")
         
         valid_ids_array = np.array(valid_ids) if valid_ids else np.array([]).reshape(0, 1)
         

@@ -65,7 +65,8 @@ class PointTransformer:
 
     def base2map(self, points: np.ndarray, robot_pos: Tuple[float, float, float], robot_yaw: float = 0) -> np.ndarray:
         robot_x, robot_y, robot_z = robot_pos
-        robot_yaw = np.radians(robot_yaw)
+        # robot_yaw已经是弧度，不需要再次转换
+        # robot_yaw = np.radians(robot_yaw)
 
         # base_link到map的变换
         cos_yaw = np.cos(robot_yaw)
@@ -82,7 +83,8 @@ class PointTransformer:
 
     def map2base(self, points: np.ndarray, robot_pos: Tuple[float, float, float], robot_yaw: float = 0) -> np.ndarray:
         robot_x, robot_y, robot_z = robot_pos
-        robot_yaw = np.radians(robot_yaw)
+        # robot_yaw已经是弧度，不需要再次转换
+        # robot_yaw = np.radians(robot_yaw)
 
         # map到base_link的变换 (base2map的逆变换)
         # 1. 先应用平移的逆

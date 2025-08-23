@@ -51,10 +51,13 @@ done
 #   -O /user_log/rosbag_${TIMESTAMP}.bag \
 #   --lz4 &
 
-# rosbag record \
-#   /magv/camera/image_compressed/compressed \
-#   -O /user_log/aa.bag \
-#   --lz4 &
+
+rosbag record \
+  /magv/camera/image_compressed/compressed \
+  -O /user_log/aa.bag \
+  --lz4 &
+
+# #   
 
 ##########################
 ## write your code here ##

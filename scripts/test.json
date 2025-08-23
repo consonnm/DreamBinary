@@ -1,7 +1,7 @@
 {
     "scene_id": "Level01",
     "reference_length": 18.7,
-    "timeout": 200.0,
+    "timeout": 150.0,
     "start_pose": [
         -4.5,
         5.5,
