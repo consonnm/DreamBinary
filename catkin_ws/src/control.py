@@ -70,22 +70,29 @@ class VelocityController:
         yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
         return yaw
 
-    def forward(self, state: State, speed: float = 1.0):
+    def forward(self, state: State, speed: float = 1.0, target_distance: float = None):
         """
-        Move forward with specified speed in vehicle frame.
+        Move forward with specified speed or to target distance.
         
         Args:
             speed (float): Forward speed in m/s. Range: [-5, 5]
+            target_distance (float): Target distance in meters. If provided, performs precise forward movement.
         """
-        speed = self._clamp(speed, -5.0, 5.0)
-        
-        cmd = Twist()
-        cmd.linear.x = speed
-        cmd.linear.y = 0.0
-        cmd.angular.z = 0.0
-        
-        self.pub_velocity.publish(cmd)
-        self.last_cmd_time = rospy.Time.now()
+        # 如果没有指定目标距离，执行简单的速度控制
+        if target_distance is None:
+            speed = self._clamp(speed, -5.0, 5.0)
+            
+            cmd = Twist()
+            cmd.linear.x = speed
+            cmd.linear.y = 0.0
+            cmd.angular.z = 0.0
+            
+            self.pub_velocity.publish(cmd)
+            self.last_cmd_time = rospy.Time.now()
+            return
+            
+        # 执行精确前进到目标距离
+        self._execute_precise_forward(state, target_distance, abs(speed))
 
     def turn(self, state: State, angular_speed: float = 0.5, target_yaw: float = None):
         """
@@ -180,6 +187,70 @@ class VelocityController:
                 log("Maximum correction attempts reached, accepting current position")
                 break
 
+    def _execute_precise_forward(self, state: State, target_distance: float, speed: float = 0.5):
+        """
+        执行精确前进到目标距离
+        
+        Args:
+            state: 当前状态
+            target_distance: 目标距离（米）
+            speed: 前进速度
+        """
+        import time
+        
+        error_threshold = 0.05  # 位置误差阈值5cm
+        max_correction_attempts = 5  # 最大矫正次数
+        
+        # 记录起始位置
+        start_x = state.x
+        start_y = state.y
+        
+        correction_attempts = 0
+        
+        while correction_attempts <= max_correction_attempts:
+            # 计算当前已移动的距离
+            current_dx = state.x - start_x
+            current_dy = state.y - start_y
+            moved_distance = math.sqrt(current_dx*current_dx + current_dy*current_dy)
+            remaining_distance = target_distance - moved_distance
+            
+            log("Forward execution (attempt %d/%d): moved %.3f m, remaining %.3f m", 
+                correction_attempts + 1, max_correction_attempts + 1, moved_distance, remaining_distance)
+            
+            # 检查是否已达到目标距离
+            if abs(remaining_distance) <= error_threshold:
+                log("Forward movement completed successfully within error threshold")
+                break
+            
+            # 计算移动时间
+            execution_time = abs(remaining_distance) / speed
+            move_speed = speed if remaining_distance > 0 else -speed
+            
+            log("Moving forward %.3f meters (speed: %.2f m/s, time: %.2f s)", 
+                remaining_distance, move_speed, execution_time)
+            
+            # 执行前进命令
+            cmd = Twist()
+            cmd.linear.x = move_speed
+            cmd.linear.y = 0.0
+            cmd.angular.z = 0.0
+            self.pub_velocity.publish(cmd)
+            
+            # 等待相应时间
+            time.sleep(execution_time)
+            
+            # 停止移动
+            self.stop(state)
+            log("Forward command completed, stopping vehicle")
+            
+            # 等待里程计更新
+            state.wait_for_odometry_update()
+            
+            correction_attempts += 1
+            if correction_attempts > max_correction_attempts:
+                log("Maximum correction attempts reached for forward movement")
+                break
+
     def move(self, state: State, x: float, y: float, z: float = None, yaw: float = 0.0):
         """
         使用速度控制移动到指定位置：先转向后前进
@@ -192,83 +263,48 @@ class VelocityController:
         """
         import time
         
-        # 1. 计算目标方向
-        dx = x - state.x
-        dy = y - state.y
-        target_yaw = math.atan2(dy, dx)        
-        
-        # 2. 先转向到目标方向
-        self.turn(state, angular_speed=0.5, target_yaw=target_yaw)
-        
-        # 等待转向完成后的里程计更新
-        state.wait_for_odometry_update()
-        
-        # 3. 精确前进控制
         position_threshold = 0.05  # 位置误差阈值5cm
-        max_attempts = 5
+        max_attempts = 3  # 最大重复尝试次数
         
         for attempt in range(max_attempts):
-            # 重新计算当前位置到目标的距离
-            current_dx = x - state.x
-            current_dy = y - state.y
-            current_distance = math.sqrt(current_dx*current_dx + current_dy*current_dy)
+            log("Move attempt %d/%d", attempt + 1, max_attempts)
             
-            log("Attempt %d: Current distance to target: %.3f meters", attempt + 1, current_distance)
+            # 1. 计算目标方向
+            dx = x - state.x
+            dy = y - state.y
+            current_distance = math.sqrt(dx*dx + dy*dy)
             
+            # 检查是否已到达目标
             if current_distance <= position_threshold:
-                log("Successfully arrived at target position (%.3f, %.3f)", x, y)
+                log("Successfully arrived at target position (%.3f, %.3f), error: %.3f m", 
+                    x, y, current_distance)
                 break
                 
-            if current_distance > position_threshold:
-                # 重新计算方向（可能因为里程计更新导致方向有偏差）
-                current_target_yaw = math.atan2(current_dy, current_dx)
-                current_yaw_error = self._normalize_angle(current_target_yaw - state.yaw)
-                
-                # 如果方向偏差较大，重新调整方向
-                if abs(current_yaw_error) > 0.05:  # 大于约3度
-                    log("Correcting direction: yaw error %.3f rad", current_yaw_error)
-                    self.turn(state, angular_speed=0.3, target_yaw=current_target_yaw)
-                    state.wait_for_odometry_update()
-                    # 重新计算距离（转向后可能有变化）
-                    current_dx = x - state.x
-                    current_dy = y - state.y
-                    current_distance = math.sqrt(current_dx*current_dx + current_dy*current_dy)
-                
-                # 使用保守的前进策略
-                if current_distance > 0.2:  # 距离大于20cm，正常速度
-                    move_speed = 0.8
-                    move_distance = min(current_distance * 0.8, 0.5)  # 每次最多前进50cm
-                elif current_distance > 0.1:  # 距离10-20cm，中等速度
-                    move_speed = 0.4
-                    move_distance = current_distance * 0.9
-                else:  # 距离小于10cm，慢速精确控制
-                    move_speed = 0.2
-                    move_distance = current_distance
-                
-                move_time = move_distance / move_speed
-                
-                log("Moving forward %.3f meters (speed: %.2f m/s, time: %.2f s)", 
-                    move_distance, move_speed, move_time)
-                self.forward(state, speed=move_speed)
-                time.sleep(move_time)
-                self.stop(state)
-                
-                # 等待里程计更新
-                state.wait_for_odometry_update()
-            else:
-                log("Reached target within threshold")
+            target_yaw = math.atan2(dy, dx)        
+            
+            # 2. 先转向到目标方向
+            self.turn(state, angular_speed=1, target_yaw=target_yaw)
+            log("Turned to face target direction (%.3f rad)", target_yaw)
+            log("Current position: (%.3f, %.3f), Target position: (%.3f, %.3f)", state.x, state.y, x, y)
+            
+            # 3. 重新计算距离（转向后可能有变化）并使用精确前进
+            dx = x - state.x
+            dy = y - state.y
+            target_distance = math.sqrt(dx*dx + dy*dy)
+            self.forward(state, speed=0.5, target_distance=target_distance)
+            
+            # 校验本次尝试的结果
+            final_dx = x - state.x
+            final_dy = y - state.y
+            final_distance = math.sqrt(final_dx*final_dx + final_dy*final_dy)
+            
+            log("Attempt %d completed. Position error: %.3f m", attempt + 1, final_distance)
+            
+            if final_distance <= position_threshold:
+                log("Successfully reached target position within threshold")
                 break
-                
-        # 最终校验
-        final_dx = x - state.x
-        final_dy = y - state.y
-        final_distance = math.sqrt(final_dx*final_dx + final_dy*final_dy)
-        
-        if final_distance <= position_threshold:
-            log("Successfully reached target position (%.3f, %.3f), error: %.3f m", 
-                         x, y, final_distance)
-        else:
-            log("Failed to reach target precisely. Final error: %.3f m", final_distance)
+            elif attempt == max_attempts - 1:
+                log("Maximum attempts reached. Final error: %.3f m", final_distance)
 
     def stop(self, state: State):
         """

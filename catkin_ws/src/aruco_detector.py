@@ -29,13 +29,9 @@ class ArucoDetector:
         self.camera_translation = np.array([0.5, -0.04, 0.57])  # 相机位置
         self.camera_pitch = 0.314  # 相机俯仰角 (弧度)
         
-        # ✅ 新增：标记验证参数
+        # ✅ 新增：标记验证参数（仅面积过滤）
         self.min_marker_area = 1000  # 最小标记面积（像素）
         self.max_marker_area = 900000  # 最大标记面积（像素）
-        self.min_marker_side_length = 30  # 最小边长（像素）
-        self.rectangle_tolerance = 0.8  # 矩形容差（0-1），越小越严格
-        self.max_aspect_ratio = 6.0  # 最大长宽比（允许长方形，如3:1）
-        self.min_aspect_ratio = 0.33  # 最小长宽比（如1:3）
         
         # ArUco字典类型 - 兼容新版本API
         self.dict_types = [
@@ -53,18 +49,9 @@ class ArucoDetector:
 
     def _create_detector_parameters(self, param_type="default"):
         """
-        创建检测参数，兼容新旧版本API
+        创建检测参数（新版本API）
         """
-        try:
-            # 尝试新版本API (OpenCV 4.7+)
-            params = aruco.DetectorParameters()
-        except:
-            try:
-                # 尝试旧版本API
-                params = aruco.DetectorParameters_create()
-            except:
-                # 如果都失败，使用更新的API
-                params = cv2.aruco.DetectorParameters()
+        params = aruco.DetectorParameters()
         
         if param_type == "default":
             # 默认参数
@@ -93,128 +80,45 @@ class ArucoDetector:
 
     def _get_aruco_dictionary(self, dict_id):
         """
-        获取ArUco字典，兼容新旧版本API
+        获取ArUco字典（新版本API）
         """
-        try:
-            # 尝试新版本API (OpenCV 4.7+)
-            return aruco.getPredefinedDictionary(dict_id)
-        except:
-            try:
-                # 尝试旧版本API
-                return aruco.Dictionary_get(dict_id)
-            except:
-                # 最后尝试
-                return cv2.aruco.getPredefinedDictionary(dict_id)
+        return aruco.getPredefinedDictionary(dict_id)
 
     def _detect_markers(self, image, aruco_dict, parameters):
         """
-        检测ArUco标记，兼容新旧版本API
+        检测ArUco标记（新版本API）
         """
-        try:
-            # 尝试新版本API
-            detector = aruco.ArucoDetector(aruco_dict, parameters)
-            corners, ids, rejected = detector.detectMarkers(image)
-        except:
-            try:
-                # 尝试旧版本API
-                corners, ids, rejected = aruco.detectMarkers(image, aruco_dict, parameters=parameters)
-            except:
-                # 最后尝试
-                corners, ids, rejected = cv2.aruco.detectMarkers(image, aruco_dict, parameters=parameters)
-        
+        detector = aruco.ArucoDetector(aruco_dict, parameters)
+        corners, ids, rejected = detector.detectMarkers(image)
         return corners, ids, rejected
 
     def _draw_detected_markers(self, image, corners, ids, color=(0, 255, 0)):
         """
-        绘制检测到的标记，兼容新旧版本API
+        绘制检测到的标记（新版本API）
         """
-        try:
-            # 尝试新版本API
-            aruco.drawDetectedMarkers(image, corners, ids, color)
-        except:
-            try:
-                # 尝试旧版本API
-                cv2.aruco.drawDetectedMarkers(image, corners, ids, color)
-            except:
-                # 手动绘制标记
-                if corners is not None and ids is not None:
-                    for i, corner in enumerate(corners):
-                        # 绘制四边形轮廓
-                        pts = corner[0].astype(int)
-                        cv2.polylines(image, [pts], True, color, 2)
-                        
-                        # 绘制ID文字
-                        center = tuple(map(int, pts.mean(axis=0)))
-                        cv2.putText(image, str(ids[i][0]), center, 
-                                   cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2)
+        aruco.drawDetectedMarkers(image, corners, ids, color)
 
     def _draw_axis(self, image, camera_matrix, dist_coeffs, rvec, tvec, length):
         """
-        绘制坐标轴，兼容新旧版本API
+        绘制坐标轴（新版本API）
         """
         try:
-            # 尝试新版本API
+            # 尝试新版API
             cv2.aruco.drawAxis(image, camera_matrix, dist_coeffs, rvec, tvec, length)
-        except:
-            try:
-                # 尝试旧版本API
-                aruco.drawAxis(image, camera_matrix, dist_coeffs, rvec, tvec, length)
-            except:
-                # 手动绘制坐标轴
-                axis_points = np.float32([[0,0,0], [length,0,0], [0,length,0], [0,0,-length]]).reshape(-1,3)
-                img_points, _ = cv2.projectPoints(axis_points, rvec, tvec, camera_matrix, dist_coeffs)
-                
-                img_points = np.int32(img_points).reshape(-1,2)
-                corner = tuple(img_points[0].ravel())
-                
-                # X轴 - 红色
-                cv2.line(image, corner, tuple(img_points[1].ravel()), (0,0,255), 3)
-                # Y轴 - 绿色  
-                cv2.line(image, corner, tuple(img_points[2].ravel()), (0,255,0), 3)
-                # Z轴 - 蓝色
-                cv2.line(image, corner, tuple(img_points[3].ravel()), (255,0,0), 3)
+        except AttributeError:
+            # 使用drawFrameAxes替代
+            cv2.drawFrameAxes(image, camera_matrix, dist_coeffs, rvec, tvec, length)
 
     def _estimate_pose_single_markers(self, corners, marker_size, camera_matrix, dist_coeffs):
         """
-        估计单个标记的姿态，兼容新旧版本API
+        估计单个标记的姿态（新版本API）
         """
-        try:
-            # 尝试新版本API
-            rvecs, tvecs, _ = aruco.estimatePoseSingleMarkers(corners, marker_size, camera_matrix, dist_coeffs)
-        except:
-            try:
-                # 尝试旧版本API
-                rvecs, tvecs, _ = cv2.aruco.estimatePoseSingleMarkers(corners, marker_size, camera_matrix, dist_coeffs)
-            except:
-                # 手动计算姿态（简化版本）
-                rvecs = []
-                tvecs = []
-                for corner in corners:
-                    # 3D模型点（标记的四个角）
-                    object_points = np.array([
-                        [-marker_size/2, marker_size/2, 0],
-                        [marker_size/2, marker_size/2, 0],
-                        [marker_size/2, -marker_size/2, 0],
-                        [-marker_size/2, -marker_size/2, 0]
-                    ], dtype=np.float32)
-                    
-                    # 图像点
-                    image_points = corner[0].astype(np.float32)
-                    
-                    # 求解PnP问题
-                    success, rvec, tvec = cv2.solvePnP(object_points, image_points, camera_matrix, dist_coeffs)
-                    if success:
-                        rvecs.append(rvec)
-                        tvecs.append(tvec)
-                
-                rvecs = np.array(rvecs) if rvecs else None
-                tvecs = np.array(tvecs) if tvecs else None
-        
+        rvecs, tvecs, _ = aruco.estimatePoseSingleMarkers(corners, marker_size, camera_matrix, dist_coeffs)
         return rvecs, tvecs, None
 
     def validate_marker_geometry(self, corner: np.ndarray) -> Tuple[bool, dict]:
         """
-        验证ArUco标记的几何形状和大小
+        验证ArUco标记的几何形状和大小（仅面积过滤）
         
         Args:
             corner: 单个标记的四个角点坐标 shape: (1, 4, 2)
@@ -227,95 +131,20 @@ class ArucoDetector:
         
         validation_info = {
             'area': 0,
-            'perimeter': 0,
-            'side_lengths': [],
-            'aspect_ratio': 0,
-            'is_rectangle': False,
-            'rectangularity_score': 0,
             'reasons': []
         }
         
-        # 1. 计算面积
+        # 计算面积
         area = cv2.contourArea(points)
         validation_info['area'] = area
         
-        # 检查面积
+        # 仅检查面积范围
+        is_valid = self.min_marker_area <= area <= self.max_marker_area
+        
         if area < self.min_marker_area:
             validation_info['reasons'].append(f"面积过小: {area:.1f} < {self.min_marker_area}")
         elif area > self.max_marker_area:
             validation_info['reasons'].append(f"面积过大: {area:.1f} > {self.max_marker_area}")
-        
-        # 2. 计算周长和边长
-        perimeter = cv2.arcLength(points, True)
-        validation_info['perimeter'] = perimeter
-        
-        # 计算四条边的长度
-        side_lengths = []
-        for i in range(4):
-            p1 = points[i]
-            p2 = points[(i + 1) % 4]
-            length = np.linalg.norm(p2 - p1)
-            side_lengths.append(length)
-        
-        validation_info['side_lengths'] = side_lengths
-        min_side = min(side_lengths)
-        max_side = max(side_lengths)
-        
-        # 检查最小边长
-        if min_side < self.min_marker_side_length:
-            validation_info['reasons'].append(f"边长过短: {min_side:.1f} < {self.min_marker_side_length}")
-        
-        # 3. 检查长宽比（允许长方形）
-        aspect_ratio = max_side / min_side if min_side > 0 else float('inf')
-        validation_info['aspect_ratio'] = aspect_ratio
-        
-        if aspect_ratio > self.max_aspect_ratio:
-            validation_info['reasons'].append(f"长宽比过大: {aspect_ratio:.2f} > {self.max_aspect_ratio:.2f}")
-        elif aspect_ratio < self.min_aspect_ratio:
-            validation_info['reasons'].append(f"长宽比过小: {aspect_ratio:.2f} < {self.min_aspect_ratio:.2f}")
-        
-        # 4. 检查矩形度（所有内角应该接近90度）
-        angles = []
-        for i in range(4):
-            p1 = points[(i - 1) % 4]
-            p2 = points[i]
-            p3 = points[(i + 1) % 4]
-            
-            # 计算向量
-            v1 = p1 - p2
-            v2 = p3 - p2
-            
-            # 计算角度
-            cos_angle = np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))
-            cos_angle = np.clip(cos_angle, -1, 1)  # 防止数值误差
-            angle = math.degrees(math.acos(abs(cos_angle)))
-            angles.append(angle)
-        
-        # 计算角度偏离90度的程度
-        angle_deviations = [abs(90 - angle) for angle in angles]
-        max_deviation = max(angle_deviations)
-        avg_deviation = sum(angle_deviations) / 4
-        
-        # 矩形度评分 (0-1, 1表示完美矩形)
-        rectangularity_score = 1 - (avg_deviation / 90)
-        validation_info['rectangularity_score'] = rectangularity_score
-        validation_info['angles'] = angles
-        validation_info['max_angle_deviation'] = max_deviation
-        
-        # 检查是否为矩形
-        is_rectangle = max_deviation < (90 * self.rectangle_tolerance)
-        validation_info['is_rectangle'] = is_rectangle
-        
-        if not is_rectangle:
-            validation_info['reasons'].append(f"形状不够矩形: 最大角度偏差 {max_deviation:.1f}° > {90 * self.rectangle_tolerance:.1f}°")
-        
-        # 5. 综合判断
-        is_valid = (
-            self.min_marker_area <= area <= self.max_marker_area and
-            min_side >= self.min_marker_side_length and
-            self.min_aspect_ratio <= aspect_ratio <= self.max_aspect_ratio and
-            is_rectangle
-        )
         
         return is_valid, validation_info
 
@@ -402,8 +231,8 @@ class ArucoDetector:
         # 更激进的检测参数
         params_sets = [
             ("默认", "default"),
-            ("宽松", "loose"),
-            ("超宽松", "ultra_loose")
+            # ("宽松", "loose"),
+            # ("超宽松", "ultra_loose")
         ]
         
         detected = False
@@ -421,7 +250,6 @@ class ArucoDetector:
                     break
                     
                 for param_name, param_type in params_sets:
-                    # log(f"尝试: {dict_name} + {img_name} + {param_name}参数")
                     
                     params = self._create_detector_parameters(param_type)
                     corners, ids, _ = self._detect_markers(processed_img, aruco_dict, params)
@@ -442,7 +270,7 @@ class ArucoDetector:
                                 self._draw_detected_markers(frame, [corner], np.array([marker_id]), (0, 0, 255))
                         
                         if len(valid_ids) > 0:
-                            # log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 检测到有效Aruco标记, ID: {valid_ids.flatten()}")
+                            log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 检测到有效Aruco标记, ID: {valid_ids.flatten()}")
                             detected = True
                             
                             # 只对有效标记进行姿态估计
@@ -468,7 +296,7 @@ class ArucoDetector:
                             break
         
         # 保存结果图像
-        cv2.imwrite(f'/user_log/aruco_{time.time()}.jpg', frame)
+        # cv2.imwrite(f'/user_log/aruco_{time.time()}.jpg', frame)
         # cv2.imwrite(f'/Users/consonnm/Documents/Drone/logs/aruco_{time.time()}.jpg', frame)
 
         # ✅ 修复：处理检测失败的情况
@@ -483,7 +311,7 @@ class ArucoDetector:
             }
             return self.last_detection_result
     
-    def calculate_aruco_position(self, state, tvec, rvec):
+    def calculate_aruco_position(self, state, tvec, _):
         """计算Aruco标记在机器人坐标系中的位置"""
         # tvec是相对于摄像头的位置 (x, y, z)
         # 需要转换到机器人坐标系

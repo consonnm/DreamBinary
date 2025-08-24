@@ -176,7 +176,7 @@ class Map:
         current_map_x, current_map_y = self.world_to_map(state.position)
         
         # 90度扇形的角度范围（从中间向左向右各45度）
-        sector_rad = math.pi / 2  # 90度
+        sector_rad = math.pi / 3.5  # 60度
         detection_range_pixels = int(detection_radius / self.map_resolution)
         
         # 创建occupancy_map的副本用于可视化
