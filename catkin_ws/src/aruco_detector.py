@@ -296,7 +296,8 @@ class ArucoDetector:
                             break
         
         # 保存结果图像
-        # cv2.imwrite(f'/user_log/aruco_{time.time()}.jpg', frame)
+        if detected:
+            cv2.imwrite(f'/user_log/aruco_{time.time()}.jpg', frame)
         # cv2.imwrite(f'/Users/consonnm/Documents/Drone/logs/aruco_{time.time()}.jpg', frame)
 
         # ✅ 修复：处理检测失败的情况

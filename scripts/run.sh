@@ -18,7 +18,7 @@ exec 2> >(tee -a $LOG_FILE >&2)
 ######################
 host="0.0.0.0"
 port="1234"
-model_name="Qwen2.5-VL-3B-Instruct-AWQ"
+model_name="Qwen2.5-VL-7B-Instruct"
 
 bash /vllm.sh $host $port $model_name & echo $! > /user_log/vllm.pid
 # Wait for vllm to be ready

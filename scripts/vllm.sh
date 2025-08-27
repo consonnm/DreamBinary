@@ -5,7 +5,7 @@ source /root/miniforge3/bin/activate vllm
 host=${1:-"0.0.0.0"}
 port=${2:-"1234"}
 model_name=${3:-"model_name"}
-model_path="/data/Qwen/Qwen2.5-VL-3B-Instruct-AWQ"
+model_path="/data/Qwen/Qwen2.5-VL-7B-Instruct"
 
 LOG_FILE=/user_log/vllm.log
 touch $LOG_FILE

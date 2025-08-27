@@ -63,14 +63,17 @@ Target: {}
 
 ## Detection Rules:
 1. The target should be clearly visible and prominent in the image
-2. The target should appear close/large in the view, indicating the drone is near it
-3. For trees: Look for tree trunks, branches, and foliage that fill a significant portion of the view
-4. For benches: Look for bench structures, seats, or backs that are clearly visible and close
-5. For traffic cones: Look for orange cone shapes that appear large in the frame
-6. For billboards: Look for large flat rectangular signs or advertising displays
-7. For trash bins: Look for cylindrical or rectangular containers
-8. For barrels: Look for cylindrical drum-like objects
-9. For fire hydrants: Look for red/yellow cylindrical objects with outlets
+2. The target should appear VISUALLY CLOSE in the view, indicating the drone is near it
+3. Judge arrival based on visual proximity, not object size
+4. For trees: Look for tree trunks, branches, and foliage that appear close and detailed
+5. For benches: Look for bench structures, seats, or backs that are visually close and clear
+6. For traffic cones: Look for orange cone shapes that appear close in the frame
+7. For billboards: Look for large flat rectangular signs or advertising displays that appear near
+8. For trash bins: Look for cylindrical or rectangular containers that appear close
+9. For barrels: Look for cylindrical drum-like objects that appear close
+10. For fire hydrants: Look for red/yellow cylindrical objects with outlets that appear close
+
+## Key: Focus on visual distance/proximity, not object size. A small but close object indicates arrival.
 
 Return your response in JSON format:
 {{"arrived": true/false, "confidence": 0.0-1.0, "reason": "explanation of decision"}}
@@ -132,12 +135,12 @@ Only return JSON, no other text.
         """
         if not base64_image:
             return {"arrived": False, "confidence": 0.0, "reason": "No image provided"}
-        if base64_image:
-            # save base64 image to file, debug
-            import base64
-            import time
-            with open(f"/user_log/{time.time()}.jpg", "wb") as f:
-                f.write(base64.b64decode(base64_image))
+        # if base64_image:
+        #     # save base64 image to file, debug
+        #     import base64
+        #     import time
+        #     with open(f"/user_log/{time.time()}.jpg", "wb") as f:
+        #         f.write(base64.b64decode(base64_image))
         
         
         

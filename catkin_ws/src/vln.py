@@ -85,20 +85,11 @@ class VLNDemoMock:
             slop=0.01  # 10ms容差
         )
         self.sync.registerCallback(self.synchronized_callback)
-        
-        # 创建图像同步订阅者用于ArUco检测
-        self.image_sync_sub = message_filters.Subscriber("/magv/camera/image_compressed/compressed", CompressedImage)
-        
-        # # 里程计-图像同步器用于ArUco检测
-        # self.odom_image_sync = message_filters.ApproximateTimeSynchronizer(
-        #     [self.odom_sub, self.image_sync_sub],
-        #     queue_size=10,
-        #     slop=0.05
-        # )
-        # self.odom_image_sync.registerCallback(self.synchronized_odom_image_aruco_callback)
 
 
         self.control_timer = rospy.Timer(rospy.Duration(0.1), self.velocity_control_loop, oneshot=True)
+        self.aruco_detection_timer = rospy.Timer(rospy.Duration(0.1), self.aruco_detection_loop, oneshot=True)
+        self.llm_detection_timer = rospy.Timer(rospy.Duration(0.1), self.llm_target_detection_loop, oneshot=True)
         
         rospy.loginfo("VLN system initialization complete")
     
@@ -107,6 +98,7 @@ class VLNDemoMock:
         使用速度控制实现相同功能的主循环
         """
         while not rospy.is_shutdown():
+            # log("Velocity control loop iteration...")
             # 检查点云数据是否就绪
             if self.state.world_points is None:
                 log("Waiting for point cloud data...")
@@ -129,7 +121,7 @@ class VLNDemoMock:
                 continue
                 
             if not self.state.tasks:
-                log("No tasks to execute, waiting for instruction...")
+                # log("No tasks to execute, waiting for instruction...")
                 self.velocity_control.stop(self.state)
                 rospy.sleep(0.1)
                 continue
@@ -137,7 +129,8 @@ class VLNDemoMock:
             if self.state.detected_aruco:
                 # log("Aruco marker detected, stopping vehicle")
                 # self.velocity_control.stop(self.state)
-                if abs(self.state.x - self.state.aruco_position[0]) < 0.1 and \
+                if self.state.aruco_position is not None and \
+                   abs(self.state.x - self.state.aruco_position[0]) < 0.1 and \
                    abs(self.state.y - self.state.aruco_position[1]) < 0.1:
                     log("Reached Aruco marker position, stopping control.")
                     self.finish()
@@ -145,10 +138,8 @@ class VLNDemoMock:
                 else:
                     continue  # 等待Aruco定位完成后再继续
             else:
-                log("Current task is %s, proceeding with velocity control loop", self.state.tasks[self.state.current_task_index])
                 
                 task = self.state.tasks[self.state.current_task_index]
-                log("Current position: (%f, %f, %f，%f)", self.state.x, self.state.y, self.state.z, self.state.yaw)
                 
                 action = task.get("action")
                 target = task.get("target")
@@ -157,35 +148,33 @@ class VLNDemoMock:
                     # 倒数第二个任务开始半速行驶
                     if self.state.current_task_index >= len(self.state.tasks) - 2:
                         speed = 0.5
-                        log("Approaching final tasks, reducing speed to half")
                     else:
-                        speed = 1.0
-                    
+                        speed = 0.8
                     # 持续向前移动直到检测到目标
                     self.velocity_control.forward(self.state, speed=speed)
-                    log("CMD: forward with velocity control at speed %.1f", speed)
+                    # log("CMD: forward with velocity control at speed %.1f", speed)
                     
                 elif action == 'TURN':
                     # 基于时间的转向控制
-                    angular_speed = 1  # 角速度 rad/s
+                    angular_speed = 1.0  # 角速度 rad/s
                     
                     if target == "left":
                         # 左转：当前角度加π/2后对齐到标准方向
                         desired_yaw = self.velocity_control._normalize_angle(self.state.yaw + math.pi / 2)
                         target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
-                        log("CMD: executing left turn to %.3f rad", target_yaw)
+                        # log("CMD: executing left turn to %.3f rad", target_yaw)
                         
                     elif target == "right":
                         # 右转：当前角度减π/2后对齐到标准方向
                         desired_yaw = self.velocity_control._normalize_angle(self.state.yaw - math.pi / 2)
                         target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
-                        log("CMD: executing right turn to %.3f rad", target_yaw)
+                        # log("CMD: executing right turn to %.3f rad", target_yaw)
                         
                     elif target == "back":
                         # 后转：当前角度加π后对齐到标准方向
                         desired_yaw = self.velocity_control._normalize_angle(self.state.yaw + math.pi)
                         target_yaw = self.velocity_control._get_nearest_cardinal_direction(desired_yaw)
-                        log("CMD: executing back turn to %.3f rad", target_yaw)
+                        # log("CMD: executing back turn to %.3f rad", target_yaw)
                     
                     # 执行精确转向
                     self.velocity_control.turn(self.state, angular_speed=angular_speed, target_yaw=target_yaw)
@@ -196,51 +185,103 @@ class VLNDemoMock:
                     if not self.state.detected_aruco:
                         speed = 0.5
                         self.velocity_control.forward(self.state, speed=speed)
-                        log("CMD: forward with velocity control at speed %.1f", speed)
+                        # log("CMD: forward with velocity control at speed %.1f", speed)
    
                 
-            # 检查目标检测（与原始逻辑保持一致）
+            # 检查目标检测和避障逻辑
             if self.state.tasks and self.state.tasks[self.state.current_task_index]["action"] == "GOTO":
-                if not self.state.llm_target_detected:
-                    arrived = self.llm.check_arrival(self.state.image, self.state.tasks[self.state.current_task_index].get("target"))
-                    if arrived["arrived"]:
-                        log("Arrived at target: %s", self.state.tasks[self.state.current_task_index].get("target"))
-                        self.state.llm_target_detected = True
-                        self.velocity_control.stop(self.state)
-                else:
-                    if self.map.has_target_nearby(self.state):
+                if self.map.has_target_nearby(self.state):
+                    self.velocity_control.stop(self.state)
+                    log("Target nearby detected, stopping vehicle")
+                    with open(f"/user_log/target_point_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg", "wb") as f:
+                        f.write(base64.b64decode(self.state.image))
+                    if not self.state.llm_target_detected:
+                        log("Detected obstacle cluster, starting 90-degree avoidance maneuver")
+                        self.velocity_control.execute_obstacle_avoidance(self.state)
+                    else:
                         log("Target nearby detected, proceeding to next task")
-                        self.velocity_control.stop(self.state)
-                        with open(f"/user_log/target_point_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg", "wb") as f:
-                            f.write(base64.b64decode(self.state.image))
                         self.state.current_task_index += 1
                         if self.state.current_task_index < len(self.state.tasks) and self.state.tasks[self.state.current_task_index]["action"] == "STOP":
                             self.state.last_action = True
                             log("Last action completed, setting last_action to True")
                         self.state.llm_target_detected = False
-                        
-            # # Aruco检测（在倒数第二个任务开始）
-            # if self.state.current_task_index >= len(self.state.tasks) - 2:
-            #     status = self.aruco_detector.detect_aruco_from_image(self.state.image)
-            #     if status['status'] == 'true':
-            #         log("Aruco marker detected, stopping and positioning")
-            #         self.velocity_control.stop(self.state)
-            #         self.state.detected_aruco = True
-            #         self.state.aruco_position = self.aruco_detector.calculate_aruco_position(self.state, status['tvecs'][0], status['rvecs'][0])
-            #         log("Aruco marker position: %s", self.state.aruco_position)
-            #         # 使用速度控制移动到Aruco位置
-            #         self.velocity_control.move(
-            #             self.state, 
-            #             x=self.state.aruco_position[0],
-            #             y=self.state.aruco_position[1]
-            #         )
-            #         log("CMD: move to Aruco position using velocity control")
+    
+    def aruco_detection_loop(self, _):
+        """
+        ArUco检测循环，只触发一次持续运行
+        """
+        while not rospy.is_shutdown():
+            # 如果图像未更新则继续等待
+            if not self.state.updated_image_aruco:
+                rospy.sleep(0.1)
+                continue
+            if len(self.state.tasks) < 1:
+                rospy.sleep(0.1)
+                continue
+            # 只在倒数第二个任务开始且未检测到ArUco时进行检测
+            if (self.state.current_task_index >= len(self.state.tasks) - 2 and 
+                not self.state.detected_aruco and 
+                self.state.image is not None):
+                
+                status = self.aruco_detector.detect_aruco_from_image(self.state.image)
+                # log("Aruco detection status: %s", status)
+                
+                if status['status'] == 'true':
+                    log("Aruco marker detected, stopping and positioning")
+                    self.velocity_control.stop(self.state)
+                    self.state.detected_aruco = True
+                    self.state.aruco_position = self.aruco_detector.calculate_aruco_position(
+                        self.state, status['tvecs'][0], status['rvecs'][0])
+                    log("Aruco marker position: %s", self.state.aruco_position)
+                    
+                    # 使用速度控制移动到Aruco位置
+                    self.velocity_control.move(
+                        self.state, 
+                        x=self.state.aruco_position[0],
+                        y=self.state.aruco_position[1]
+                    )
+                    log("CMD: move to Aruco position using velocity control")
+            
+            # 重置图像更新标志
+            self.state.updated_image_aruco = False
+            rospy.sleep(0.1)
+    
+    def llm_target_detection_loop(self, _):
+        """
+        LLM目标检测循环，只触发一次持续运行
+        """
+        while not rospy.is_shutdown():
+            # 如果图像未更新则继续等待
+            if not self.state.updated_image_llm:
+                rospy.sleep(0.1)
+                continue
+                
+            # 只在有任务且未检测到目标时进行检测
+            if (self.state.tasks and 
+                self.state.current_task_index < len(self.state.tasks) and
+                not self.state.llm_target_detected and 
+                self.state.image is not None):
+                
+                current_task = self.state.tasks[self.state.current_task_index]
+                target = current_task.get("target")
+                
+                if target:  # 只有当存在目标时才进行检测
+                    arrived = self.llm.check_arrival(self.state.image, target)
+                    if arrived["arrived"]:
+                        self.state.llm_target_detected = True
+                        log("LLM detected target: %s", target)
+            
+            # 重置图像更新标志
+            self.state.updated_image_llm = False
+            rospy.sleep(0.1)
+                
     
     
        
     def synchronized_callback(self, odom_msg, pc_msg):
         """
         同步处理点云数据和地图更新的回调函数
+        使用多帧共同点检测来过滤动态障碍物
         """
             
         # 使用同步的里程计数据处理点云
@@ -261,15 +302,44 @@ class VLNDemoMock:
         filtered_lidar, filtered_base, filtered_world = self.point_processor.filter_points(
             points, base_points, world_points)
         
-        # 使用过滤后的数据更新状态
-        self.state.update(
-            lidar_points=filtered_lidar, 
-            base_points=filtered_base, 
-            world_points=filtered_world
-        )
+        # 添加当前帧的世界坐标点云到历史缓存
+        self.state.add_world_points_frame(filtered_world)
+        
+        # 使用多帧共同点检测过滤动态障碍物
+        if self.state.has_enough_frames():
+            # 获取多帧中的共同点（静态障碍物）
+            static_world_points = find_common_points(
+                self.state.get_recent_world_frames(), 
+                tolerance=0.1  # 世界坐标系中的距离容差10cm
+            )
+            # log("Multi-frame fusion: {} static points from {} frames".format(
+            #     len(static_world_points) if static_world_points is not None else 0,
+            #     len(self.state.get_recent_world_frames())
+            # ))
+            
+            # 使用静态点更新状态
+            self.state.update(
+                lidar_points=filtered_lidar, 
+                base_points=filtered_base, 
+                world_points=static_world_points
+            )
+        else:
+            # # 帧数不够时使用当前帧数据
+            # log("Insufficient frames for fusion: {}/{}".format(
+            #     len(self.state.world_points_history), 
+            #     self.state.min_frames_for_fusion
+            # ))
+            self.state.update(
+                lidar_points=filtered_lidar, 
+                base_points=filtered_base, 
+                world_points=filtered_world
+            )
         
         # 更新地图
         self.map.update(self.state)
+
+    
+        
 
     
 
@@ -331,26 +401,12 @@ class VLNDemoMock:
         base64_image = base64.b64encode(msg.data).decode("utf-8")
         self.state.update(
             image=base64_image,
-            updated_image=True,
+            updated_image_aruco=True,
+            updated_image_llm=True,
         )
         
-        # Aruco检测（在倒数第二个任务开始）
-        if self.state.current_task_index >= len(self.state.tasks) - 2 and not self.state.detected_aruco:
-            status = self.aruco_detector.detect_aruco_from_image(self.state.image)
-            log("Aruco detection status: %s", status)
-            if status['status'] == 'true':
-                log("Aruco marker detected, stopping and positioning")
-                self.velocity_control.stop(self.state)
-                self.state.detected_aruco = True
-                self.state.aruco_position = self.aruco_detector.calculate_aruco_position(self.state, status['tvecs'][0], status['rvecs'][0])
-                log("Aruco marker position: %s", self.state.aruco_position)
-                # 使用速度控制移动到Aruco位置
-                self.velocity_control.move(
-                    self.state, 
-                    x=self.state.aruco_position[0],
-                    y=self.state.aruco_position[1]
-                )
-                log("CMD: move to Aruco position using velocity control")
+        
+        
     
         
     def execute_action(self, command_json) -> bool:

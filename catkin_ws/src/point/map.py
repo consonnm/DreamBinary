@@ -176,7 +176,7 @@ class Map:
         current_map_x, current_map_y = self.world_to_map(state.position)
         
         # 90度扇形的角度范围（从中间向左向右各45度）
-        sector_rad = math.pi / 3.5  # 60度
+        sector_rad = math.pi / 2.5  # 60度
         detection_range_pixels = int(detection_radius / self.map_resolution)
         
         # 创建occupancy_map的副本用于可视化
@@ -205,17 +205,17 @@ class Map:
                 if self.occupancy_map[check_y, check_x] == 1:
                     obstacle_points.append((check_x, check_y))
         
-        log("Total obstacle points in sector range: {}".format(len(obstacle_points)))
+        # log("Total obstacle points in sector range: {}".format(len(obstacle_points)))
         
         if len(obstacle_points) < min_cluster_size:
-            log("No sufficient obstacle points found: {} (need >= {})".format(len(obstacle_points), min_cluster_size))
+            # log("No sufficient obstacle points found: {} (need >= {})".format(len(obstacle_points), min_cluster_size))
             return False
         
         # 检测障碍物聚集
         clusters = self._find_obstacle_clusters(obstacle_points, cluster_radius=int(0.5 / self.map_resolution))
         
         if not clusters:
-            log("No clusters found")
+            # log("No clusters found")
             return False
         
         # 分析聚类大小
@@ -226,8 +226,8 @@ class Map:
         valid_clusters = [cluster for cluster in clusters 
                          if min_cluster_size <= len(cluster) <= max_cluster_size]
         
-        log("Found {} clusters with sizes: {}".format(len(clusters), cluster_sizes))
-        log("Max cluster size: {} (need {}-{})".format(max_cluster_size_found, min_cluster_size, max_cluster_size))
+        # log("Found {} clusters with sizes: {}".format(len(clusters), cluster_sizes))
+        # log("Max cluster size: {} (need {}-{})".format(max_cluster_size_found, min_cluster_size, max_cluster_size))
         
         # 当检测到目标时，保存可视化地图
         has_target = len(valid_clusters) > 0

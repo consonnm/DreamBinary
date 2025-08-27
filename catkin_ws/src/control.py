@@ -18,12 +18,17 @@ class ActionResult:
 
 
 class VelocityController:
-    available_methods = ["forward", "turn", "move", "stop"]
+    available_methods = ["forward", "turn", "move", "stop", "obstacle_avoidance"]
 
     def __init__(self, pub_velocity):
         self.pub_velocity = pub_velocity
         self.stop_threshold = 2.0  # 2s timeout
         self.last_cmd_time = rospy.Time.now()
+        self.cmd_publish_rate = 10  # 10Hz 发布频率
+        
+        # 避障参数
+        self.avoidance_forward_distance = 1.5  # 每次前进距离
+        self.avoidance_turn_angle = math.pi / 2  # 90度转向
     
     def _normalize_angle(self, angle):
         """Normalize angle to [-π, π] range"""
@@ -85,6 +90,9 @@ class VelocityController:
             cmd = Twist()
             cmd.linear.x = speed
             cmd.linear.y = 0.0
+            cmd.linear.z = 0.0
+            cmd.angular.x = 0.0
+            cmd.angular.y = 0.0
             cmd.angular.z = 0.0
             
             self.pub_velocity.publish(cmd)
@@ -109,6 +117,9 @@ class VelocityController:
             cmd = Twist()
             cmd.linear.x = 0.0
             cmd.linear.y = 0.0
+            cmd.linear.z = 0.0
+            cmd.angular.x = 0.0
+            cmd.angular.y = 0.0
             cmd.angular.z = angular_speed
             
             self.pub_velocity.publish(cmd)
@@ -139,17 +150,20 @@ class VelocityController:
         
         # 计算执行时间
         execution_time = turn_angle / angular_speed
-        log("Calculated turn time: %.2f seconds for angle %.2f rad", execution_time, turn_angle)
+        # log("Calculated turn time: %.2f seconds for angle %.2f rad", execution_time, turn_angle)
         
         correction_attempts = 0
         
         while correction_attempts <= max_correction_attempts:
             # 执行转向命令
-            log("Starting turn execution (attempt %d/%d)", correction_attempts + 1, max_correction_attempts + 1)
+            # log("Starting turn execution (attempt %d/%d)", correction_attempts + 1, max_correction_attempts + 1)
             
             cmd = Twist()
             cmd.linear.x = 0.0
             cmd.linear.y = 0.0
+            cmd.linear.z = 0.0
+            cmd.angular.x = 0.0
+            cmd.angular.y = 0.0
             cmd.angular.z = turn_speed
             self.pub_velocity.publish(cmd)
             
@@ -158,7 +172,7 @@ class VelocityController:
             
             # 停止转向
             self.stop(state)
-            log("Turn command completed, stopping vehicle")
+            # log("Turn command completed, stopping vehicle")
             
             # 等待里程计更新
             state.wait_for_odometry_update()
@@ -166,12 +180,12 @@ class VelocityController:
             # 判断转向误差
             current_yaw = state.yaw
             angle_error = abs(self._normalize_angle(current_yaw - target_yaw))
-            log("Turn completed. Current yaw: %.3f, Target yaw: %.3f, Error: %.3f", 
-                 current_yaw, target_yaw, angle_error)
+            # log("Turn completed. Current yaw: %.3f, Target yaw: %.3f, Error: %.3f", 
+            #      current_yaw, target_yaw, angle_error)
             
             # 检查是否符合误差要求
             if angle_error <= error_threshold:
-                log("Turn completed successfully within error threshold")
+                # log("Turn completed successfully within error threshold")
                 break
             
             correction_attempts += 1
@@ -181,10 +195,10 @@ class VelocityController:
                 # 根据矫正角度的符号确定转向方向，使用固定的角速度幅值
                 turn_speed = angular_speed if correction_angle > 0 else -angular_speed
                 execution_time = abs(correction_angle) / angular_speed
-                log("Angle error %.3f exceeds threshold %.3f, performing correction (angle: %.3f, time: %.2f)",
-                             angle_error, error_threshold, correction_angle, execution_time)
+                # log("Angle error %.3f exceeds threshold %.3f, performing correction (angle: %.3f, time: %.2f)",
+                #              angle_error, error_threshold, correction_angle, execution_time)
             else:
-                log("Maximum correction attempts reached, accepting current position")
+                # log("Maximum correction attempts reached, accepting current position")
                 break
 
     def _execute_precise_forward(self, state: State, target_distance: float, speed: float = 0.5):
@@ -199,7 +213,7 @@ class VelocityController:
         import time
         
         error_threshold = 0.05  # 位置误差阈值5cm
-        max_correction_attempts = 5  # 最大矫正次数
+        max_correction_attempts = 10  # 最大矫正次数
         
         # 记录起始位置
         start_x = state.x
@@ -208,51 +222,76 @@ class VelocityController:
         correction_attempts = 0
         
         while correction_attempts <= max_correction_attempts:
+            log("Forward 尝试 %d: 当前位置 (%.3f, %.3f), 起始位置 (%.3f, %.3f)", 
+                correction_attempts, state.x, state.y, start_x, start_y)
+            log("目标距离: %.3f m", target_distance)
             # 计算当前已移动的距离
             current_dx = state.x - start_x
             current_dy = state.y - start_y
             moved_distance = math.sqrt(current_dx*current_dx + current_dy*current_dy)
             remaining_distance = target_distance - moved_distance
             
-            log("Forward execution (attempt %d/%d): moved %.3f m, remaining %.3f m", 
-                correction_attempts + 1, max_correction_attempts + 1, moved_distance, remaining_distance)
+            log("已移动距离: %.3f m, 剩余距离: %.3f m", moved_distance, remaining_distance)
             
             # 检查是否已达到目标距离
             if abs(remaining_distance) <= error_threshold:
-                log("Forward movement completed successfully within error threshold")
+                log("前进完成，距离误差 %.3f m 在阈值 %.3f m 内", abs(remaining_distance), error_threshold)
                 break
             
-            # 计算移动时间
-            execution_time = abs(remaining_distance) / speed
+            # 使用固定加速度3 m/s²精确计算移动时间
+            acceleration = 3.0  # 固定加速度 3 m/s²
             move_speed = speed if remaining_distance > 0 else -speed
+            distance_to_move = abs(remaining_distance)
             
-            log("Moving forward %.3f meters (speed: %.2f m/s, time: %.2f s)", 
-                remaining_distance, move_speed, execution_time)
+            # 计算加速到目标速度所需的时间和距离
+            accel_time = abs(move_speed) / acceleration
+            accel_distance = 0.5 * acceleration * accel_time * accel_time
+            
+            if distance_to_move <= 2 * accel_distance:
+                # 短距离：只有加速和减速阶段，无匀速阶段
+                # 使用 s = 0.5 * a * t² 求解，其中最大速度为 sqrt(a * s)
+                max_achievable_speed = math.sqrt(acceleration * distance_to_move / 2)
+                actual_speed = min(abs(move_speed), max_achievable_speed)
+                execution_time = 2 * math.sqrt(distance_to_move / acceleration)
+                move_speed = actual_speed if remaining_distance > 0 else -actual_speed
+            else:
+                # 长距离：加速 + 匀速 + 减速
+                const_speed_distance = distance_to_move - 2 * accel_distance
+                const_speed_time = const_speed_distance / abs(move_speed)
+                execution_time = 2 * accel_time + const_speed_time
+
+            
+
+            log("执行前进: 速度 %.3f m/s, 执行时间 %.3f s", move_speed, execution_time)
             
             # 执行前进命令
             cmd = Twist()
             cmd.linear.x = move_speed
             cmd.linear.y = 0.0
+            cmd.linear.z = 0.0
+            cmd.angular.x = 0.0
+            cmd.angular.y = 0.0
             cmd.angular.z = 0.0
-            self.pub_velocity.publish(cmd)
-            
-            # 等待相应时间
-            time.sleep(execution_time)
+            # 持续发送命令直到完成
+            self._continuous_publish_cmd(cmd, execution_time)
             
             # 停止移动
             self.stop(state)
-            log("Forward command completed, stopping vehicle")
+            log("前进命令执行完毕，已停止")
             
             # 等待里程计更新
+            log("等待里程计更新...")
             state.wait_for_odometry_update()
+            log("里程计更新完成")
             
             correction_attempts += 1
             if correction_attempts > max_correction_attempts:
-                log("Maximum correction attempts reached for forward movement")
+                log("达到最大尝试次数 %d，停止前进矫正", max_correction_attempts)
                 break
 
     def move(self, state: State, x: float, y: float, z: float = None, yaw: float = 0.0):
         """
+        
         使用速度控制移动到指定位置：先转向后前进
         
         Args:
@@ -267,8 +306,9 @@ class VelocityController:
         max_attempts = 3  # 最大重复尝试次数
         
         for attempt in range(max_attempts):
-            log("Move attempt %d/%d", attempt + 1, max_attempts)
-            
+            # log("Move attempt %d/%d", attempt + 1, max_attempts)
+            # log("MOVE Current Position: (%.3f, %.3f, %.3f, %.3f), Target Position: (%.3f, %.3f, %.3f, %.3f)", 
+            #     state.x, state.y, state.z, state.yaw, x, y, z if z is not None else 0.0, yaw)
             # 1. 计算目标方向
             dx = x - state.x
             dy = y - state.y
@@ -276,35 +316,35 @@ class VelocityController:
             
             # 检查是否已到达目标
             if current_distance <= position_threshold:
-                log("Successfully arrived at target position (%.3f, %.3f), error: %.3f m", 
-                    x, y, current_distance)
+                # log("Successfully arrived at target position (%.3f, %.3f), error: %.3f m", 
+                #     x, y, current_distance)
                 break
                 
             target_yaw = math.atan2(dy, dx)        
             
             # 2. 先转向到目标方向
             self.turn(state, angular_speed=1, target_yaw=target_yaw)
-            log("Turned to face target direction (%.3f rad)", target_yaw)
-            log("Current position: (%.3f, %.3f), Target position: (%.3f, %.3f)", state.x, state.y, x, y)
-            
+            # log("Turned to face target direction (%.3f rad)", target_yaw)
+            # log("Current position: (%.3f, %.3f), Target position: (%.3f, %.3f)", state.x, state.y, x, y)
+            state.wait_for_odometry_update()
+            # log("MOVE Current Position after turn: (%.3f, %.3f, %.3f, %.3f), Target Position: (%.3f, %.3f, %.3f, %.3f)", 
+            #     state.x, state.y, state.z, state.yaw, x, y, z if z is not None else 0.0, yaw)
             # 3. 重新计算距离（转向后可能有变化）并使用精确前进
             dx = x - state.x
             dy = y - state.y
             target_distance = math.sqrt(dx*dx + dy*dy)
             self.forward(state, speed=0.5, target_distance=target_distance)
-            
+            # log("Current position after forward: (%.3f, %.3f, %.3f, %.3f), Target position: (%.3f, %.3f, %.3f, %.3f)", 
+            #     state.x, state.y, state.z, state.yaw, x, y, z if z is not None else 0.0, yaw)
             # 校验本次尝试的结果
             final_dx = x - state.x
             final_dy = y - state.y
             final_distance = math.sqrt(final_dx*final_dx + final_dy*final_dy)
             
-            log("Attempt %d completed. Position error: %.3f m", attempt + 1, final_distance)
+            # log("Attempt %d completed. Position error: %.3f m", attempt + 1, final_distance)
             
             if final_distance <= position_threshold:
-                log("Successfully reached target position within threshold")
                 break
-            elif attempt == max_attempts - 1:
-                log("Maximum attempts reached. Final error: %.3f m", final_distance)
 
     def stop(self, state: State):
         """
@@ -313,6 +353,9 @@ class VelocityController:
         cmd = Twist()
         cmd.linear.x = 0.0
         cmd.linear.y = 0.0
+        cmd.linear.z = 0.0
+        cmd.angular.x = 0.0
+        cmd.angular.y = 0.0
         cmd.angular.z = 0.0
         
         self.pub_velocity.publish(cmd)
@@ -366,3 +409,84 @@ class VelocityController:
         except Exception as e:
             rospy.logerr(f"Error executing command: {e}")
             return ActionResult.FAIL
+
+            
+    def execute_obstacle_avoidance(self, state: State):
+        """
+        执行90度绕行避障的所有步骤 - 顺序完成所有避障动作
+        """
+        log("=== 开始执行避障序列 ===")
+        
+        # 记录当前朝向用于最后恢复
+        start_yaw = state.yaw
+        log("记录初始朝向: %.3f 弧度 (%.1f°)", start_yaw, math.degrees(start_yaw))
+        
+        try:
+            # 步骤1: 右转90度
+            log("=== 步骤1: 右转90° ===")
+            target_yaw = self._normalize_angle(start_yaw - self.avoidance_turn_angle)
+            log("目标朝向: %.3f 弧度 (%.1f°)", target_yaw, math.degrees(target_yaw))
+            self._execute_precise_turn(state, target_yaw, 1.0)
+            log("右转完成，当前朝向: %.3f 弧度 (%.1f°)", state.yaw, math.degrees(state.yaw))
+            
+            # 步骤2: 前进0.8m
+            log("=== 步骤2: 前进0.8m ===")
+            self._execute_precise_forward(state, 0.8, 0.5)
+            log("第一段前进完成")
+            
+            # 步骤3: 左转90度
+            log("=== 步骤3: 左转90° ===")
+            target_yaw = self._normalize_angle(state.yaw + self.avoidance_turn_angle)
+            self._execute_precise_turn(state, target_yaw, 1.0)
+            log("第一次左转完成")
+            
+            # 步骤4: 前进2.5m
+            log("=== 步骤4: 前进2.5m ===")
+            self._execute_precise_forward(state, 2.5, 0.5)
+            log("第二段前进完成")
+            
+            # 步骤5: 左转90度
+            log("=== 步骤5: 左转90° ===")
+            target_yaw = self._normalize_angle(state.yaw + self.avoidance_turn_angle)
+            self._execute_precise_turn(state, target_yaw, 1.0)
+            log("第二次左转完成")
+            
+            # 步骤6: 前进0.8m
+            log("=== 步骤6: 前进0.8m ===")
+            self._execute_precise_forward(state, 0.8, 0.5)
+            log("第三段前进完成")
+            
+            # 步骤7: 右转90度恢复原始方向
+            log("=== 步骤7: 右转90°恢复方向 ===")
+            target_yaw = start_yaw
+            self._execute_precise_turn(state, target_yaw, 1.0)
+            log("方向恢复完成")
+            
+        except Exception as e:
+            log("避障执行过程中出现异常: %s", str(e))
+            
+        # 最终停止
+        log("=== 避障序列完成，停止车辆 ===")
+        self.stop(state)
+            
+
+    
+    def _continuous_publish_cmd(self, cmd, duration):
+        """
+        持续发送速度命令直到指定时间结束，防止小车因超时而停止
+        
+        Args:
+            cmd: Twist消息
+            duration: 持续时间(秒)
+        """
+        import time
+        
+        rate = rospy.Rate(self.cmd_publish_rate)  # 10Hz发布频率
+        start_time = time.time()
+        
+        while (time.time() - start_time) < duration and not rospy.is_shutdown():
+            self.pub_velocity.publish(cmd)
+            self.last_cmd_time = rospy.Time.now()
+            rate.sleep()
+        
+        # log("Command published for %.2f seconds", time.time() - start_time)
