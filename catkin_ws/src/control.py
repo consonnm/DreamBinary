@@ -180,8 +180,8 @@ class VelocityController:
             # 判断转向误差
             current_yaw = state.yaw
             angle_error = abs(self._normalize_angle(current_yaw - target_yaw))
-            # log("Turn completed. Current yaw: %.3f, Target yaw: %.3f, Error: %.3f", 
-            #      current_yaw, target_yaw, angle_error)
+            log("Turn completed. Current yaw: %.3f, Target yaw: %.3f, Error: %.3f", 
+                 current_yaw, target_yaw, angle_error)
             
             # 检查是否符合误差要求
             if angle_error <= error_threshold:
@@ -212,7 +212,7 @@ class VelocityController:
         """
         import time
         
-        error_threshold = 0.05  # 位置误差阈值5cm
+        error_threshold = 0.1  # 位置误差阈值5cm
         max_correction_attempts = 10  # 最大矫正次数
         
         # 记录起始位置
@@ -238,31 +238,14 @@ class VelocityController:
                 log("前进完成，距离误差 %.3f m 在阈值 %.3f m 内", abs(remaining_distance), error_threshold)
                 break
             
-            # 使用固定加速度3 m/s²精确计算移动时间
-            acceleration = 3.0  # 固定加速度 3 m/s²
+            # 简化计算：路程除以速度
             move_speed = speed if remaining_distance > 0 else -speed
             distance_to_move = abs(remaining_distance)
             
-            # 计算加速到目标速度所需的时间和距离
-            accel_time = abs(move_speed) / acceleration
-            accel_distance = 0.5 * acceleration * accel_time * accel_time
-            
-            if distance_to_move <= 2 * accel_distance:
-                # 短距离：只有加速和减速阶段，无匀速阶段
-                # 使用 s = 0.5 * a * t² 求解，其中最大速度为 sqrt(a * s)
-                max_achievable_speed = math.sqrt(acceleration * distance_to_move / 2)
-                actual_speed = min(abs(move_speed), max_achievable_speed)
-                execution_time = 2 * math.sqrt(distance_to_move / acceleration)
-                move_speed = actual_speed if remaining_distance > 0 else -actual_speed
-            else:
-                # 长距离：加速 + 匀速 + 减速
-                const_speed_distance = distance_to_move - 2 * accel_distance
-                const_speed_time = const_speed_distance / abs(move_speed)
-                execution_time = 2 * accel_time + const_speed_time
+            # 简单的时间计算：时间 = 距离 / 速度
+            execution_time = distance_to_move / abs(move_speed)
 
-            
-
-            log("执行前进: 速度 %.3f m/s, 执行时间 %.3f s", move_speed, execution_time)
+            log("执行前进: 速度 %.3f m/s, 距离 %.3f m, 执行时间 %.3f s", move_speed, distance_to_move, execution_time)
             
             # 执行前进命令
             cmd = Twist()
@@ -417,6 +400,9 @@ class VelocityController:
         """
         log("=== 开始执行避障序列 ===")
         
+        # 设置避障状态
+        state.avoiding_obstacle = True
+        
         # 记录当前朝向用于最后恢复
         start_yaw = state.yaw
         log("记录初始朝向: %.3f 弧度 (%.1f°)", start_yaw, math.degrees(start_yaw))
@@ -431,7 +417,7 @@ class VelocityController:
             
             # 步骤2: 前进0.8m
             log("=== 步骤2: 前进0.8m ===")
-            self._execute_precise_forward(state, 0.8, 0.5)
+            self._execute_precise_forward(state, 1.0, 0.5)
             log("第一段前进完成")
             
             # 步骤3: 左转90度
@@ -442,7 +428,7 @@ class VelocityController:
             
             # 步骤4: 前进2.5m
             log("=== 步骤4: 前进2.5m ===")
-            self._execute_precise_forward(state, 2.5, 0.5)
+            self._execute_precise_forward(state, 2.7, 0.5)
             log("第二段前进完成")
             
             # 步骤5: 左转90度
@@ -453,7 +439,7 @@ class VelocityController:
             
             # 步骤6: 前进0.8m
             log("=== 步骤6: 前进0.8m ===")
-            self._execute_precise_forward(state, 0.8, 0.5)
+            self._execute_precise_forward(state, 1.0, 0.5)
             log("第三段前进完成")
             
             # 步骤7: 右转90度恢复原始方向
@@ -468,6 +454,9 @@ class VelocityController:
         # 最终停止
         log("=== 避障序列完成，停止车辆 ===")
         self.stop(state)
+        
+        # 重置避障状态
+        state.avoiding_obstacle = False
             
 
     

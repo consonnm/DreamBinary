@@ -30,8 +30,14 @@ class ArucoDetector:
         self.camera_pitch = 0.314  # 相机俯仰角 (弧度)
         
         # ✅ 新增：标记验证参数（仅面积过滤）
-        self.min_marker_area = 1000  # 最小标记面积（像素）
-        self.max_marker_area = 900000  # 最大标记面积（像素）
+        self.min_marker_area = 5000  # 最小标记面积（像素）
+        self.max_marker_area = 200000  # 最大标记面积（像素）
+        
+        # ✅ 连续检测验证参数
+        self.position_tolerance = 0.5  # 位置容错范围（米）
+        self.previous_position = None  # 存储前一次检测的世界坐标位置 [x, y]
+        self.detection_count = 0  # 检测次数计数
+        self.require_consecutive = 2  # 需要连续检测到的次数
         
         # ArUco字典类型 - 兼容新版本API
         self.dict_types = [
@@ -148,6 +154,45 @@ class ArucoDetector:
         
         return is_valid, validation_info
 
+    def validate_consecutive_detection(self, world_position: np.ndarray) -> bool:
+        """
+        验证连续检测一致性（使用世界坐标系位置）
+        
+        Args:
+            world_position: 世界坐标系位置 [x, y, z]
+            
+        Returns:
+            bool: 是否达到连续检测要求
+        """
+        current_xy = world_position[:2]  # 只取x,y坐标
+        
+        if self.previous_position is None:
+            # 第一次检测，记录位置
+            self.previous_position = current_xy.copy()
+            self.detection_count = 1
+            log(f"ArUco标记第{self.detection_count}次检测，世界坐标: [{current_xy[0]:.2f}, {current_xy[1]:.2f}]")
+            return False
+        
+        # 计算与上次检测的距离
+        distance = np.linalg.norm(current_xy - self.previous_position)
+        
+        if distance <= self.position_tolerance:
+            # 位置一致，增加计数
+            self.detection_count += 1
+            log(f"✓ ArUco标记第{self.detection_count}次检测确认，距离差: {distance:.3f}m")
+            
+            # 检查是否达到连续检测要求
+            if self.detection_count >= self.require_consecutive:
+                log(f"🎯 ArUco标记连续检测{self.require_consecutive}次确认！")
+                return True
+        else:
+            # 位置不一致，重置计数和位置
+            log(f"✗ ArUco标记位置不一致，距离差: {distance:.3f}m > {self.position_tolerance}m，重置计数")
+            self.previous_position = current_xy.copy()
+            self.detection_count = 1
+        
+        return False
+
     def filter_valid_markers(self, corners: List[np.ndarray], ids: np.ndarray) -> Tuple[List[np.ndarray], np.ndarray, List[dict]]:
         """
         过滤出符合条件的标记
@@ -184,7 +229,7 @@ class ArucoDetector:
         
         return valid_corners, valid_ids_array, validation_results
     
-    def detect_aruco_from_image(self, base64_image: Optional[str] = None):
+    def detect_aruco_from_image(self, base64_image: Optional[str] = None, state=None):
         """
         检测图像中的ArUco标记
         """
@@ -270,30 +315,49 @@ class ArucoDetector:
                                 self._draw_detected_markers(frame, [corner], np.array([marker_id]), (0, 0, 255))
                         
                         if len(valid_ids) > 0:
-                            log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 检测到有效Aruco标记, ID: {valid_ids.flatten()}")
-                            detected = True
-                            
                             # 只对有效标记进行姿态估计
-                            if len(valid_corners) > 0:
-                                rvecs, tvecs, _ = self._estimate_pose_single_markers(
-                                    valid_corners, self.aruco_size, self.camera_matrix, self.dist_coeffs
-                                )
-                                
-                                # 绘制坐标轴（只对有效标记）
-                                if rvecs is not None and tvecs is not None:
-                                    for i in range(len(valid_ids)):
-                                        self._draw_axis(frame, self.camera_matrix, self.dist_coeffs, 
-                                                       rvecs[i], tvecs[i], self.aruco_size)
-                                        print(f"Valid Marker {valid_ids[i][0]} - 位置: {tvecs[i].flatten()}, 旋转: {rvecs[i].flatten()}")
-                            else:
-                                rvecs, tvecs = None, None
+                            rvecs, tvecs, _ = self._estimate_pose_single_markers(
+                                valid_corners, self.aruco_size, self.camera_matrix, self.dist_coeffs
+                            )
                             
-                            self.last_detection_result = {
-                                'rvecs': rvecs,
-                                'tvecs': tvecs,
-                                'status': 'true',
-                            }
-                            break
+                            # 进行连续检测验证
+                            confirmed_markers = []
+                            confirmed_rvecs = []
+                            confirmed_tvecs = []
+                            
+                            if rvecs is not None and tvecs is not None:
+                                if state is not None:
+                                    # 使用世界坐标进行连续验证
+                                    for i, marker_id in enumerate(valid_ids):
+                                        # 计算世界坐标系位置
+                                        world_position = self.calculate_aruco_position(state, tvecs[i], rvecs[i])
+                                        
+                                        # 验证连续检测
+                                        if self.validate_consecutive_detection(world_position):
+                                            confirmed_markers.append(marker_id)
+                                            confirmed_rvecs.append(rvecs[i])
+                                            confirmed_tvecs.append(tvecs[i])
+                            
+                            # 只有确认的标记才算检测成功
+                            if len(confirmed_markers) > 0:
+                                log(f"成功! 使用 {dict_name} + {img_name} + {param_name} 连续确认Aruco标记, ID: {[m[0] for m in confirmed_markers]}")
+                                detected = True
+                                
+                                # 绘制坐标轴（只对确认的标记）
+                                for i in range(len(confirmed_markers)):
+                                    self._draw_axis(frame, self.camera_matrix, self.dist_coeffs, 
+                                                   confirmed_rvecs[i], confirmed_tvecs[i], self.aruco_size)
+                                    print(f"Confirmed Marker {confirmed_markers[i][0]} - 位置: {confirmed_tvecs[i].flatten()}")
+                                
+                                self.last_detection_result = {
+                                    'rvecs': np.array(confirmed_rvecs) if confirmed_rvecs else None,
+                                    'tvecs': np.array(confirmed_tvecs) if confirmed_tvecs else None,
+                                    'status': 'true',
+                                }
+                                break
+                            else:
+                                # 检测到标记但未通过连续验证，继续尝试其他参数组合
+                                continue
         
         # 保存结果图像
         if detected:

@@ -50,6 +50,12 @@ class State:
         #中间目标点
         self.llm_target_detected = False  # 是否检测到中间目标点
         
+        # 角度调整控制
+        self.adjusting_heading = False  # 是否正在进行角度调整
+        
+        # 避障控制
+        self.avoiding_obstacle = False  # 是否正在避障
+        
         
 
         self.lidar_points: Optional[np.ndarray] = None
@@ -61,9 +67,9 @@ class State:
         self.position_update_done = False  # 里程计更新标志
         
         # 多帧点云历史缓存
-        self.max_frame_history = 5  # 保存最近5帧
+        self.max_frame_history = 10  # 保存最近5帧
         self.world_points_history = deque(maxlen=self.max_frame_history)  # 世界坐标点云历史
-        self.min_frames_for_fusion = 3  # 至少3帧才进行融合
+        self.min_frames_for_fusion = 5  # 至少3帧才进行融合
 
     def update(self, **kwargs):
         for key, value in kwargs.items():

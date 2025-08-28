@@ -1,15 +1,15 @@
 {
-    "scene_id": "Square01",
-    "reference_length": 37,
+    "scene_id": "Street01",
+    "reference_length": 16,
     "timeout": 200.0,
     "start_pose": [
-        -10.0,
-        5.0,
+        -4.0,
+        20.0,
         3.1416
     ],
     "goal": [
-        -19.0,
-        33.0
+        -12.0,
+        12.0
     ],
-    "instruction": "move forward to the traffic cone, turn right and continue to the billboard"
+    "instruction": "Go straight ahead to the traffic cone, then turn left and continue to the billboard"
 }
