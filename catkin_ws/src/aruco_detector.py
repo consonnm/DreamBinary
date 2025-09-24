@@ -30,7 +30,7 @@ class ArucoDetector:
         self.camera_pitch = 0.314  # 相机俯仰角 (弧度)
         
         # ✅ 新增：标记验证参数（仅面积过滤）
-        self.min_marker_area = 5000  # 最小标记面积（像素）
+        self.min_marker_area = 200  # 最小标记面积（像素）
         self.max_marker_area = 200000  # 最大标记面积（像素）
         
         # ✅ 连续检测验证参数
@@ -38,6 +38,7 @@ class ArucoDetector:
         self.previous_position = None  # 存储前一次检测的世界坐标位置 [x, y]
         self.detection_count = 0  # 检测次数计数
         self.require_consecutive = 2  # 需要连续检测到的次数
+        self.debug_mode = False  # 本地调试模式，跳过连续检测
         
         # ArUco字典类型 - 兼容新版本API
         self.dict_types = [
@@ -195,7 +196,7 @@ class ArucoDetector:
 
     def filter_valid_markers(self, corners: List[np.ndarray], ids: np.ndarray) -> Tuple[List[np.ndarray], np.ndarray, List[dict]]:
         """
-        过滤出符合条件的标记
+        过滤出符合条件的标记 - 仅保留ID为0的标记
         
         Args:
             corners: 检测到的所有角点
@@ -212,6 +213,11 @@ class ArucoDetector:
         validation_results = []
         
         for i, (corner, marker_id) in enumerate(zip(corners, ids)):
+            # ✅ 新增：仅保留ID为0的标记
+            if marker_id[0] != 0:
+                log(f"✗ Marker ID {marker_id[0]} 不是目标ID (仅保留ID=0)")
+                continue
+            
             is_valid, validation_info = self.validate_marker_geometry(corner)
             validation_info['id'] = marker_id[0]
             validation_info['original_index'] = i
@@ -220,7 +226,7 @@ class ArucoDetector:
             if is_valid:
                 valid_corners.append(corner)
                 valid_ids.append(marker_id)
-                # log(f"✓ Marker ID {marker_id[0]} 通过验证 - 面积: {validation_info['area']:.1f}, 矩形度: {validation_info['rectangularity_score']:.3f}")
+                log(f"✓ Marker ID {marker_id[0]} 通过验证 - 面积: {validation_info['area']:.1f}")
             else:
                 reasons_str = "; ".join(validation_info['reasons'])
                 log(f"✗ Marker ID {marker_id[0]} 未通过验证 - {reasons_str}")
@@ -272,7 +278,24 @@ class ArucoDetector:
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
         morph = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, kernel)
         processed_images.append(("形态学", morph))
+    
         
+        # 边缘增强
+        kernel = np.array([[-1,-1,-1],[-1,9,-1],[-1,-1,-1]])
+        enhanced = cv2.filter2D(gray, -1, kernel)
+        processed_images.append(("边缘增强", enhanced))
+        
+        # Gamma校正 - 针对暗环境
+        gamma_values = [0.8, 1.2, 1.5]
+        for gamma in gamma_values:
+            gamma_corrected = np.power(gray/255.0, gamma) * 255
+            gamma_corrected = gamma_corrected.astype(np.uint8)
+            processed_images.append((f"Gamma{gamma}", gamma_corrected))
+        
+        # 双边滤波
+        bilateral = cv2.bilateralFilter(gray, 9, 80, 80)
+        processed_images.append(("双边滤波", bilateral))
+
         # 更激进的检测参数
         params_sets = [
             ("默认", "default"),
@@ -320,13 +343,20 @@ class ArucoDetector:
                                 valid_corners, self.aruco_size, self.camera_matrix, self.dist_coeffs
                             )
                             
-                            # 进行连续检测验证
+                            # 进行连续检测验证（本地调试模式跳过）
                             confirmed_markers = []
                             confirmed_rvecs = []
                             confirmed_tvecs = []
                             
                             if rvecs is not None and tvecs is not None:
-                                if state is not None:
+                                if self.debug_mode:
+                                    # ✅ 本地调试模式：直接接受所有有效标记，不进行连续检测
+                                    log("🔧 本地调试模式：跳过连续检测验证")
+                                    for i, marker_id in enumerate(valid_ids):
+                                        confirmed_markers.append(marker_id)
+                                        confirmed_rvecs.append(rvecs[i])
+                                        confirmed_tvecs.append(tvecs[i])
+                                elif state is not None:
                                     # 使用世界坐标进行连续验证
                                     for i, marker_id in enumerate(valid_ids):
                                         # 计算世界坐标系位置
@@ -362,7 +392,7 @@ class ArucoDetector:
         # 保存结果图像
         if detected:
             cv2.imwrite(f'/user_log/aruco_{time.time()}.jpg', frame)
-        # cv2.imwrite(f'/Users/consonnm/Documents/Drone/logs/aruco_{time.time()}.jpg', frame)
+            # cv2.imwrite(f'/Users/consonnm/Documents/Drone/logs/aruco_{time.time()}.jpg', frame)
 
         # ✅ 修复：处理检测失败的情况
         if detected:

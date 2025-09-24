@@ -1,15 +1,15 @@
 {
-    "scene_id": "Street01",
-    "reference_length": 16,
-    "timeout": 200.0,
+    "scene_id": "Level02",
+    "reference_length": 10,
+    "timeout": 100.0,
     "start_pose": [
-        -4.0,
-        20.0,
-        3.1416
+        0.0,
+        5.0,
+        0.0
     ],
     "goal": [
-        -12.0,
-        12.0
+        -5.0,
+        10.0
     ],
-    "instruction": "Go straight ahead to the traffic cone, then turn left and continue to the billboard"
+    "instruction": "turn back, go straight to the tree, turn right, move until reach the bench"
 }

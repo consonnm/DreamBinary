@@ -35,16 +35,6 @@ Instruction: {}
 5. Targets for TURN: "left", "right", "back"
 6. Targets for GOTO: "tree", "bench", "traffic_cone", "billboard", "trash", "barrel", "fire_hydrant", "tractor_trailer"
 
-## Parsing Patterns:
-- "move forward to X" → GOTO X
-- "go straight to X" → GOTO X
-- "move to X" → GOTO X
-- "turn right/left/back" → TURN right/left/back
-- "head to your right" → TURN right
-- "go to X, then Y" → GOTO X, GOTO Y
-- "past X and stop at Y" → GOTO X, GOTO Y (ignore "past")
-- "bypass pedestrians and go to X" → GOTO X (ignore obstacles)
-
 ## Examples:
 Input: "move forward and stop at the tree"
 Output: [{{"action": "GOTO", "target": "tree"}}, {{"action": "STOP", "target": ""}}]
@@ -89,13 +79,11 @@ Target: {}
 
 ## Position Detection Rules:
 1. Look for the target object in the image - it can be at any distance (near, medium, or far)
-2. Imagine dividing the image width into thirds: LEFT (0-33%), CENTER (33%-67%), RIGHT (67%-100%)
+2. Divide the image width into zones: LEFT (0-33%), CENTER (33%-66%), RIGHT (66%-100%)
 3. Locate the target object and identify where its CENTER POINT is positioned
-4. LEFT: Target's center point is in the leftmost third of the image
-5. CENTER: Target's center point is in the middle third of the image  
-6. RIGHT: Target's center point is in the rightmost third of the image
-7. Be precise - if the target appears to be clearly offset from the center, classify it as LEFT or RIGHT
-8. Only use CENTER if the target is truly near the middle of the image horizontally
+4. LEFT: Target's center point is in the left zone (0-33% of image width)
+5. CENTER: Target's center point is in the narrow center zone (33%-66% of image width)
+6. RIGHT: Target's center point is in the right zone (66%-100% of image width)
 
 ## Special Target Characteristics:
 - **ArUco marker**: Look for a square or rectangular black and white geometric pattern marker. In real camera views, it may appear compressed, deformed, or at an angle. Key identifying features:

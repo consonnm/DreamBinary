@@ -24,8 +24,8 @@ class VelocityController:
         self.pub_velocity = pub_velocity
         self.stop_threshold = 2.0  # 2s timeout
         self.last_cmd_time = rospy.Time.now()
-        self.cmd_publish_rate = 10  # 10Hz 发布频率
-        
+        self.cmd_publish_rate = 20  # 20Hz 发布频率
+
         # 避障参数
         self.avoidance_forward_distance = 1.5  # 每次前进距离
         self.avoidance_turn_angle = math.pi / 2  # 90度转向
@@ -167,8 +167,9 @@ class VelocityController:
             cmd.angular.z = turn_speed
             self.pub_velocity.publish(cmd)
             
-            # 等待相应时间
+            # # 等待相应时间
             time.sleep(execution_time)
+            # self._continuous_publish_cmd(cmd, execution_time)
             
             # 停止转向
             self.stop(state)
@@ -255,8 +256,11 @@ class VelocityController:
             cmd.angular.x = 0.0
             cmd.angular.y = 0.0
             cmd.angular.z = 0.0
+            self.pub_velocity.publish(cmd)
+            
             # 持续发送命令直到完成
-            self._continuous_publish_cmd(cmd, execution_time)
+            # self._continuous_publish_cmd(cmd, execution_time)
+            rospy.sleep(execution_time) 
             
             # 停止移动
             self.stop(state)
@@ -284,9 +288,9 @@ class VelocityController:
             yaw (float): 目标朝向 (忽略，自动计算)
         """
         import time
-        
-        position_threshold = 0.05  # 位置误差阈值5cm
-        max_attempts = 3  # 最大重复尝试次数
+
+        position_threshold = 0.5  # 位置误差阈值50cm
+        max_attempts = 1  # 最大重复尝试次数
         
         for attempt in range(max_attempts):
             # log("Move attempt %d/%d", attempt + 1, max_attempts)
@@ -316,7 +320,7 @@ class VelocityController:
             dx = x - state.x
             dy = y - state.y
             target_distance = math.sqrt(dx*dx + dy*dy)
-            self.forward(state, speed=0.5, target_distance=target_distance)
+            self.forward(state, speed=1.5, target_distance=target_distance)
             # log("Current position after forward: (%.3f, %.3f, %.3f, %.3f), Target position: (%.3f, %.3f, %.3f, %.3f)", 
             #     state.x, state.y, state.z, state.yaw, x, y, z if z is not None else 0.0, yaw)
             # 校验本次尝试的结果
@@ -407,6 +411,18 @@ class VelocityController:
         start_yaw = state.yaw
         log("记录初始朝向: %.3f 弧度 (%.1f°)", start_yaw, math.degrees(start_yaw))
         
+        # 动态计算避障距离 - 基于前方检测到的聚类物体
+        forward_extent, side_extent = self._analyze_forward_obstacle_cluster(state)
+        side_distance = side_extent + 0.5     # 右转后前进距离，基于障碍物横向范围
+        bypass_distance = forward_extent + 0.9 # 绕行距离，基于障碍物纵深范围
+        
+        
+        return_distance = side_distance  # 返回距离与侧向距离相同
+        
+        log("前方聚类障碍物范围 - 纵深: %.1fm, 横向: %.1fm", forward_extent, side_extent)
+        log("动态避障距离 - 侧向: %.1fm, 绕行: %.1fm, 返回: %.1fm", 
+            side_distance, bypass_distance, return_distance)
+        
         try:
             # 步骤1: 右转90度
             log("=== 步骤1: 右转90° ===")
@@ -415,9 +431,9 @@ class VelocityController:
             self._execute_precise_turn(state, target_yaw, 1.0)
             log("右转完成，当前朝向: %.3f 弧度 (%.1f°)", state.yaw, math.degrees(state.yaw))
             
-            # 步骤2: 前进0.8m
-            log("=== 步骤2: 前进0.8m ===")
-            self._execute_precise_forward(state, 1.0, 0.5)
+            # 步骤2: 动态前进距离
+            log("=== 步骤2: 前进%.1fm ===", side_distance)
+            self._execute_precise_forward(state, side_distance, 0.5)
             log("第一段前进完成")
             
             # 步骤3: 左转90度
@@ -426,9 +442,9 @@ class VelocityController:
             self._execute_precise_turn(state, target_yaw, 1.0)
             log("第一次左转完成")
             
-            # 步骤4: 前进2.5m
-            log("=== 步骤4: 前进2.5m ===")
-            self._execute_precise_forward(state, 2.7, 0.5)
+            # 步骤4: 动态前进距离
+            log("=== 步骤4: 前进%.1fm ===", bypass_distance)
+            self._execute_precise_forward(state, bypass_distance, 0.5)
             log("第二段前进完成")
             
             # 步骤5: 左转90度
@@ -437,9 +453,9 @@ class VelocityController:
             self._execute_precise_turn(state, target_yaw, 1.0)
             log("第二次左转完成")
             
-            # 步骤6: 前进0.8m
-            log("=== 步骤6: 前进0.8m ===")
-            self._execute_precise_forward(state, 1.0, 0.5)
+            # 步骤6: 动态前进距离
+            log("=== 步骤6: 前进%.1fm ===", return_distance)
+            self._execute_precise_forward(state, return_distance, 0.5)
             log("第三段前进完成")
             
             # 步骤7: 右转90度恢复原始方向
@@ -457,7 +473,55 @@ class VelocityController:
         
         # 重置避障状态
         state.avoiding_obstacle = False
+    
+    def _analyze_forward_obstacle_cluster(self, state: State):
+        """
+        分析前方检测到的聚类障碍物的范围
+        
+        Returns:
+            tuple: (forward_extent, side_extent) - 前方延伸距离和侧向延伸距离
+        """
+        if state.world_points is None or len(state.world_points) == 0:
+            return 1.5, 1.0  # 默认范围
+        
+        robot_x, robot_y = state.x, state.y
+        robot_yaw = state.yaw
+        cos_yaw = math.cos(robot_yaw)
+        sin_yaw = math.sin(robot_yaw)
+        
+        # 定义前方检测区域 - 长方形，宽1.2m，长3m
+        detection_length = 3.0  # 前方长度3m
+        detection_width = 1.2   # 宽度1.2m (左右各0.6m)
+        
+        # 收集前方长方形区域内的障碍物点
+        obstacle_points = []
+        for point in state.world_points:
+            point_x, point_y = point[0], point[1]
             
+            # 转换到机器人坐标系
+            dx = point_x - robot_x
+            dy = point_y - robot_y
+            local_x = dx * cos_yaw + dy * sin_yaw  # 前方距离
+            local_y = -dx * sin_yaw + dy * cos_yaw # 侧向距离
+            
+            # 检查是否在前方长方形区域内
+            # 前方距离: 0 < local_x <= 3.0
+            # 侧向距离: -0.6 <= local_y <= 0.6
+            if (0 < local_x <= detection_length and 
+                abs(local_y) <= detection_width / 2):
+                obstacle_points.append((local_x, local_y))
+        
+        if not obstacle_points:
+            return 1.5, 1.0
+        
+        # 计算障碍物聚类的边界范围
+        xs = [p[0] for p in obstacle_points]
+        ys = [p[1] for p in obstacle_points]
+        
+        forward_extent = max(xs) if xs else 1.5  # 前方最远点
+        side_extent = max(abs(y) for y in ys) if ys else 1.0  # 侧向最远点
+        
+        return forward_extent, side_extent
 
     
     def _continuous_publish_cmd(self, cmd, duration):

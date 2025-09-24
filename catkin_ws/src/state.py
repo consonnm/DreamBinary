@@ -67,14 +67,14 @@ class State:
         self.position_update_done = False  # 里程计更新标志
         
         # 多帧点云历史缓存
-        self.max_frame_history = 10  # 保存最近5帧
+        self.max_frame_history = 5  # 保存最近5帧
         self.world_points_history = deque(maxlen=self.max_frame_history)  # 世界坐标点云历史
-        self.min_frames_for_fusion = 5  # 至少3帧才进行融合
+        self.min_frames_for_fusion = 2  # 至少2帧才进行融合
 
     def update(self, **kwargs):
         for key, value in kwargs.items():
             setattr(self, key, value)
-
+    
     @property
     def position(self):
         return self.x, self.y, self.z

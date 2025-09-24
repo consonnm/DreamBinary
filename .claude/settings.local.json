@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir:*)",
+      "Bash(pyenv activate:*)",
+      "Bash(python test_aruco_detection.py:*)",
+      "Bash(ls:*)",
+      "Bash(ruff check:*)"
+    ],
+    "deny": []
+  }
+}
