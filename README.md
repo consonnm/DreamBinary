@@ -108,34 +108,3 @@ rosbag play -l xxxx.bag # terminal 2
 
 # Tips
 
-modelscope download --model Qwen/Qwen2.5-VL-7B-Instruct --local_dir data/Qwen/Qwen2.5-VL-7B-Instruct
-
-docker cp  /Users/consonnm/Documents/Drone/data/Qwen/Qwen2.5-VL-7B-Instruct llmV:/
-
-
-
-
-
-docker commit llmV race_user:Qwen7B
-
-docker tag race_user:Qwen7B uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:Qwen7B
-
-
-
-
-
-docker run --platform linux/amd64 -d --name llmV \
-race_user:Qwen7B \
-tail -f /dev/null
-
-
-
-docker push uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:Qwen7B
-
-bash scripts/submit.sh submit uav-challenge.tencentcloudcr.com/uav_challenge_2025/1b7d50dd29d64aadb18177d5d62714d8:Qwen7B test.json 2
-
-
-
-pip install flash-attn
-
-docker exec -it llmV bash -c "cd /root/catkin_ws && bash"
